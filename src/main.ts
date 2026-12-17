@@ -1,0 +1,203 @@
+import './style.css';
+import { BattlingGame, HUDData } from './game';
+import { GamePhase } from './types';
+
+const container = document.getElementById('canvas-container')!;
+const roundNumEl = document.getElementById('round-num')!;
+const timerValEl = document.getElementById('timer-val')!;
+const timerBoxEl = timerValEl.parentElement!;
+
+const enemyHpTextEl = document.getElementById('enemy-hp-text')!;
+const enemyHpFillEl = document.getElementById('enemy-hp-fill')!;
+const playerHpTextEl = document.getElementById('player-hp-text')!;
+const playerHpFillEl = document.getElementById('player-hp-fill')!;
+
+const ammoTextEl = document.getElementById('ammo-text')!;
+const reloadFillEl = document.getElementById('reload-fill')!;
+const tpStatusEl = document.getElementById('tp-status')!;
+const tpFillEl = document.getElementById('tp-fill')!;
+const mslStatusEl = document.getElementById('msl-status')!;
+const mslFillEl = document.getElementById('msl-fill')!;
+const contextPillEl = document.getElementById('context-pill')!;
+
+const lockMarkerEl = document.getElementById('lock-marker')!;
+const lockTagEl = document.getElementById('lock-tag')!;
+const popupLayerEl = document.getElementById('popup-layer')!;
+
+const floatingStickEl = document.getElementById('floating-stick')!;
+const stickOuterEl = document.getElementById('stick-outer')!;
+const stickInnerEl = document.getElementById('stick-inner')!;
+const stickKnobEl = document.getElementById('stick-knob')!;
+const stickModeLabelEl = document.getElementById('stick-mode-label')!;
+
+const overlayScreenEl = document.getElementById('overlay-screen')!;
+const overlayKickerEl = document.getElementById('overlay-kicker')!;
+const overlayTitleEl = document.getElementById('overlay-title')!;
+const overlayDescEl = document.getElementById('overlay-desc')!;
+const btnPrimaryEl = document.getElementById('btn-primary') as HTMLButtonElement;
+
+const helpModalEl = document.getElementById('help-modal')!;
+const btnHelpEl = document.getElementById('btn-help') as HTMLButtonElement;
+const btnHelpCloseEl = document.getElementById('btn-help-close') as HTMLButtonElement;
+const btnHelpOkEl = document.getElementById('btn-help-ok') as HTMLButtonElement;
+
+let currentPhase: GamePhase = 'title';
+
+const game = new BattlingGame(container, {
+  onStateChange: (phase, round, reason) => {
+    currentPhase = phase;
+    if (phase === 'playing') {
+      overlayScreenEl.classList.add('hidden');
+      return;
+    }
+
+    overlayScreenEl.classList.remove('hidden');
+    overlayTitleEl.classList.remove('victory', 'defeat');
+
+    if (phase === 'title') {
+      overlayKickerEl.textContent = '2.5D ONE-HAND ACTION';
+      overlayTitleEl.textContent = 'AT BATTLING';
+      overlayDescEl.innerHTML =
+        'ドラッグで歩行／ローラーダッシュ、フリックでターンピック回避。<br/>側面・背面から撃ち込めば <strong>CRITICAL (1.5x)</strong>！';
+      btnPrimaryEl.textContent = 'START BATTLE';
+    } else if (phase === 'victory') {
+      overlayKickerEl.textContent = `ROUND ${String(round).padStart(2, '0')} CLEAR // ${reason ?? ''}`;
+      overlayTitleEl.textContent = 'VICTORY';
+      overlayTitleEl.classList.add('victory');
+      overlayDescEl.innerHTML = `敵ATを撃破！<br/>次のバトリングではさらに強化された敵機が出撃する。`;
+      btnPrimaryEl.textContent = 'NEXT BATTLE';
+    } else if (phase === 'defeat') {
+      overlayKickerEl.textContent = `ROUND ${String(round).padStart(2, '0')} // ${reason ?? ''}`;
+      overlayTitleEl.textContent = 'DEFEAT';
+      overlayTitleEl.classList.add('defeat');
+      overlayDescEl.innerHTML = '自機大破…遮蔽物とターンピック回避を駆使して再挑戦せよ！';
+      btnPrimaryEl.textContent = 'RETRY';
+    }
+  },
+
+  onHUDUpdate: (hud: HUDData) => {
+    roundNumEl.textContent = String(hud.round).padStart(2, '0');
+    timerValEl.textContent = hud.timeLeft.toFixed(1);
+    timerBoxEl.classList.toggle('urgent', hud.timeLeft <= 10);
+
+    // 敵HP
+    const enemyPct = Math.max(0, (hud.enemyHp / hud.enemyMaxHp) * 100);
+    enemyHpFillEl.style.width = `${enemyPct}%`;
+    enemyHpTextEl.textContent = `${hud.enemyHp} / ${hud.enemyMaxHp}`;
+
+    // 自機HP
+    const playerPct = Math.max(0, (hud.playerHp / hud.playerMaxHp) * 100);
+    playerHpFillEl.style.width = `${playerPct}%`;
+    playerHpFillEl.classList.toggle('low', playerPct <= 35);
+    playerHpTextEl.textContent = `${hud.playerHp}`;
+
+    // 残弾 / リロード
+    if (hud.reloadRatio > 0) {
+      ammoTextEl.textContent = 'RELOADING...';
+      ammoTextEl.classList.add('reloading');
+      reloadFillEl.classList.add('reloading');
+      reloadFillEl.style.width = `${hud.reloadRatio * 100}%`;
+    } else {
+      ammoTextEl.textContent = `${hud.ammo} / ${hud.maxAmmo}`;
+      ammoTextEl.classList.remove('reloading');
+      reloadFillEl.classList.remove('reloading');
+      reloadFillEl.style.width = `${(hud.ammo / hud.maxAmmo) * 100}%`;
+    }
+
+    // ターンピックゲージ
+    const tpPct = Math.max(0, Math.min(100, hud.turnPickRatio * 100));
+    tpFillEl.style.width = `${tpPct}%`;
+    const tpReady = hud.turnPickRatio >= 0.999;
+    tpStatusEl.textContent = tpReady ? 'READY' : 'CHARGE';
+    tpStatusEl.classList.toggle('ready', tpReady);
+
+    // 肩ミサイルゲージ
+    const mslPct = Math.max(0, Math.min(100, hud.missileRatio * 100));
+    mslFillEl.style.width = `${mslPct}%`;
+    const mslReady = hud.missileRatio >= 0.999;
+    mslStatusEl.textContent = mslReady ? 'READY' : 'CHARGE';
+    mslStatusEl.classList.toggle('ready', mslReady);
+
+    // コンテキストタップ表示
+    contextPillEl.classList.remove('punch', 'missile');
+    if (hud.armPunchReady) {
+      contextPillEl.textContent = 'TAP: ARM PUNCH!';
+      contextPillEl.classList.add('punch');
+    } else if (mslReady) {
+      contextPillEl.textContent = 'TAP: SHOULDER MISSILE';
+      contextPillEl.classList.add('missile');
+    } else {
+      contextPillEl.textContent = hud.hasLOS ? 'AUTO-FIRE ENGAGED' : 'NO LINE OF SIGHT';
+    }
+
+    // ロックオンマーカー
+    if (hud.lockScreenPos.visible) {
+      lockMarkerEl.classList.remove('hidden');
+      lockMarkerEl.style.left = `${hud.lockScreenPos.x}px`;
+      lockMarkerEl.style.top = `${hud.lockScreenPos.y}px`;
+      lockMarkerEl.classList.toggle('punch-range', hud.lockScreenPos.inRangePunch);
+      lockTagEl.textContent = hud.lockScreenPos.inRangePunch
+        ? 'PUNCH RANGE'
+        : hud.hasLOS
+          ? 'LOCK ON'
+          : 'COVERED';
+    } else {
+      lockMarkerEl.classList.add('hidden');
+    }
+
+    // フローティングスティック表示
+    if (hud.stick.active && currentPhase === 'playing') {
+      floatingStickEl.classList.remove('hidden');
+      floatingStickEl.classList.toggle('mode-dash', hud.stick.mode === 'dash');
+      stickOuterEl.style.left = `${hud.stick.originX}px`;
+      stickOuterEl.style.top = `${hud.stick.originY}px`;
+      stickInnerEl.style.left = `${hud.stick.originX}px`;
+      stickInnerEl.style.top = `${hud.stick.originY}px`;
+      stickKnobEl.style.left = `${hud.stick.currentX}px`;
+      stickKnobEl.style.top = `${hud.stick.currentY}px`;
+      stickModeLabelEl.style.left = `${hud.stick.originX}px`;
+      stickModeLabelEl.style.top = `${hud.stick.originY - 88}px`;
+      stickModeLabelEl.textContent =
+        hud.stick.mode === 'dash' ? 'ROLLER DASH' : hud.stick.mode === 'walk' ? 'WALK' : '';
+    } else {
+      floatingStickEl.classList.add('hidden');
+    }
+
+    // ダメージ / CRITICALポップアップ
+    popupLayerEl.innerHTML = '';
+    for (const p of hud.popups) {
+      const div = document.createElement('div');
+      div.className = p.critical ? 'damage-popup critical' : 'damage-popup';
+      div.textContent = p.text;
+      div.style.left = `${p.x}px`;
+      div.style.top = `${p.y}px`;
+      div.style.color = p.color;
+      div.style.opacity = `${p.opacity}`;
+      popupLayerEl.appendChild(div);
+    }
+  },
+});
+
+btnPrimaryEl.addEventListener('click', () => {
+  if (currentPhase === 'title') {
+    game.startNewGame();
+  } else if (currentPhase === 'victory') {
+    game.nextBattle();
+  } else if (currentPhase === 'defeat') {
+    game.retryBattle();
+  }
+});
+
+const toggleHelp = (show: boolean) => {
+  helpModalEl.classList.toggle('hidden', !show);
+  game.setPaused(show);
+};
+
+btnHelpEl.addEventListener('click', () => {
+  const isHidden = helpModalEl.classList.contains('hidden');
+  toggleHelp(isHidden);
+});
+btnHelpCloseEl.addEventListener('click', () => toggleHelp(false));
+btnHelpOkEl.addEventListener('click', () => toggleHelp(false));
+
+game.init();

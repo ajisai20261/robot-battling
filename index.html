@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>AT BATTLING // 2.5D One-Hand Action</title>
+  </head>
+  <body>
+    <div id="app">
+      <!-- 9:16 縦持ちゲーム画面コンテナ -->
+      <div id="game-shell">
+        <div id="canvas-container"></div>
+
+        <!-- ワールド投影レイヤー（ロックオンマーカー & CRITICAL/ダメージポップアップ） -->
+        <div id="world-overlay">
+          <div id="lock-marker" class="lock-marker hidden">
+            <div class="lock-corner tl"></div>
+            <div class="lock-corner tr"></div>
+            <div class="lock-corner bl"></div>
+            <div class="lock-corner br"></div>
+            <span id="lock-tag" class="lock-tag">LOCK</span>
+          </div>
+          <div id="popup-layer"></div>
+        </div>
+
+        <!-- フローティング仮想スティックUI -->
+        <div id="floating-stick" class="hidden">
+          <div id="stick-outer" class="stick-outer"></div>
+          <div id="stick-inner" class="stick-inner"></div>
+          <div id="stick-knob" class="stick-knob"></div>
+          <div id="stick-mode-label" class="stick-mode-label">WALK</div>
+        </div>
+
+        <!-- 上部HUD：敵HP、残り時間、ROUND、操作ガイドボタン（？） -->
+        <header id="hud-top">
+          <div class="top-row">
+            <div class="round-badge">
+              <span class="label">ROUND</span>
+              <span id="round-num" class="value">01</span>
+            </div>
+            <div class="timer-box">
+              <span id="timer-val">60.0</span>
+            </div>
+            <button id="btn-help" class="help-btn" type="button" aria-label="操作ガイド">?</button>
+          </div>
+          <div class="enemy-hp-wrap">
+            <div class="bar-header">
+              <span class="tag enemy-tag">ENEMY AT</span>
+              <span id="enemy-hp-text" class="hp-num">100 / 100</span>
+            </div>
+            <div class="hp-track">
+              <div id="enemy-hp-fill" class="hp-fill enemy-fill" style="width: 100%"></div>
+            </div>
+          </div>
+        </header>
+
+        <!-- 下部HUD：親指で隠れにくいよう下端・左右寄せのコンパクト配置 -->
+        <footer id="hud-bottom">
+          <div class="context-pill-row">
+            <div id="context-pill" class="context-pill">TAP: MISSILE READY</div>
+          </div>
+          <div class="bottom-grid">
+            <!-- 左：自機HP & 残弾 -->
+            <div class="panel-left">
+              <div class="bar-header">
+                <span class="tag player-tag">ARMOR</span>
+                <span id="player-hp-text" class="hp-num">100</span>
+              </div>
+              <div class="hp-track">
+                <div id="player-hp-fill" class="hp-fill player-fill" style="width: 100%"></div>
+              </div>
+              <div class="ammo-row">
+                <span class="ammo-label">H-MG</span>
+                <span id="ammo-text" class="ammo-num">20 / 20</span>
+              </div>
+              <div class="reload-track">
+                <div id="reload-fill" class="reload-fill" style="width: 100%"></div>
+              </div>
+            </div>
+
+            <!-- 右：ターンピック & 肩ミサイルゲージ -->
+            <div class="panel-right">
+              <div class="gauge-item">
+                <div class="bar-header">
+                  <span class="tag">TURN PICK</span>
+                  <span id="tp-status" class="status-mini ready">READY</span>
+                </div>
+                <div class="mini-track">
+                  <div id="tp-fill" class="mini-fill tp-fill" style="width: 100%"></div>
+                </div>
+              </div>
+              <div class="gauge-item">
+                <div class="bar-header">
+                  <span class="tag">MISSILE</span>
+                  <span id="msl-status" class="status-mini ready">READY</span>
+                </div>
+                <div class="mini-track">
+                  <div id="msl-fill" class="mini-fill msl-fill" style="width: 100%"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </footer>
+
+        <!-- タイトル / リザルトオーバーレイ -->
+        <div id="overlay-screen" class="overlay-screen">
+          <div class="result-card">
+            <div id="overlay-kicker" class="overlay-kicker">2.5D ONE-HAND ACTION</div>
+            <h1 id="overlay-title" class="overlay-title">AT BATTLING</h1>
+            <p id="overlay-desc" class="overlay-desc">
+              紙装甲の機体で砂漠のアリーナを駆け抜けろ。<br />
+              側面・背面への射撃で <strong>CRITICAL (1.5x)</strong>！
+            </p>
+            <button id="btn-primary" class="primary-btn" type="button">START BATTLE</button>
+          </div>
+        </div>
+
+        <!-- 操作ガイドモーダル -->
+        <div id="help-modal" class="help-modal hidden">
+          <div class="modal-card">
+            <div class="modal-header">
+              <h2>操作ガイド（片手 / マウス対応）</h2>
+              <button id="btn-help-close" class="close-btn" type="button">×</button>
+            </div>
+            <ul class="guide-list">
+              <li>
+                <strong>浅いドラッグ：通常歩行</strong><br />
+                <span>低速移動。遮蔽物の裏に隠れる微調整に。</span>
+              </li>
+              <li>
+                <strong>深いドラッグ（外周）：ローラーダッシュ</strong><br />
+                <span>高速移動＋慣性ドリフト。離すと急ブレーキで停止。</span>
+              </li>
+              <li>
+                <strong>素早いフリック：ターンピック回避</strong><br />
+                <span>慣性を殺して瞬間急旋回＋小ダッシュ（CT 2.5秒）。</span>
+              </li>
+              <li>
+                <strong>自動射撃：ヘビィマシンガン</strong><br />
+                <span>遮蔽物がなく射線が通る間、自動で連射＆リロード。</span>
+              </li>
+              <li>
+                <strong>シングルタップ（短クリック）：コンテキスト攻撃</strong><br />
+                <span>至近距離で「アームパンチ」、遠距離で「肩ミサイル（CT 8秒）」。</span>
+              </li>
+              <li>
+                <strong>側面・背面ヒット：CRITICAL 1.5倍</strong><br />
+                <span>敵の正面を避け、回り込んで叩き込め！</span>
+              </li>
+            </ul>
+            <button id="btn-help-ok" class="primary-btn small" type="button">閉じる</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -7,8 +7,8 @@
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
     <title>AT BATTLING // 2.5D One-Hand Action</title>
-    <script type="module" crossorigin src="./assets/index-DxaAOH5A.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-BH4JnEMJ.css">
+    <script type="module" crossorigin src="./assets/index-hWZ02rz7.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-CO3wOB9D.css">
   </head>
   <body>
     <div id="app">
@@ -67,6 +67,9 @@
         </header>
 
         <!-- 下部HUD：親指で隠れにくいよう下端・左右寄せのコンパクト配置 -->
+        <div id="play-hint" class="play-hint hidden">
+          ドラッグで移動 ／ 素早くフリックで回避 ／ タップで特殊攻撃
+        </div>
         <footer id="hud-bottom">
           <div class="context-pill-row">
             <div id="context-pill" class="context-pill">TAP: MISSILE READY</div>
@@ -123,6 +126,13 @@
               紙装甲の機体で砂漠のアリーナを駆け抜けろ。<br />
               側面・背面への射撃で <strong>CRITICAL (1.5x)</strong>！
             </p>
+            <div id="title-controls" class="title-controls">
+              <div class="ctrl-row"><span class="ctrl-key">浅くドラッグ</span><span class="ctrl-val">通常歩行（遮蔽物で微調整）</span></div>
+              <div class="ctrl-row"><span class="ctrl-key">深くドラッグ</span><span class="ctrl-val">ローラーダッシュ（高速移動）</span></div>
+              <div class="ctrl-row"><span class="ctrl-key">素早くフリック</span><span class="ctrl-val">ターンピック回避（急旋回）</span></div>
+              <div class="ctrl-row"><span class="ctrl-key">短くタップ</span><span class="ctrl-val">近距離パンチ ／ 遠距離ミサイル</span></div>
+              <div class="ctrl-note">※ マシンガンは射線が通ると自動連射・自動リロード</div>
+            </div>
             <button id="btn-primary" class="primary-btn" type="button">START BATTLE</button>
           </div>
         </div>

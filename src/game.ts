@@ -2,18 +2,20 @@ import * as THREE from 'three';
 import { Arena } from './arena';
 import { EffectsManager } from './effects';
 import { ATUnit } from './unit';
-import { loadATSprites } from './sprites';
+import { LoadedSpriteBank, loadATSprites } from './sprites';
 import { OneHandInput } from './input';
-import { EnemyAI } from './ai';
-import { DamagePopup, GamePhase } from './types';
+import { EnemyAI, getEnemyProfile } from './ai';
+import { SoundEngine } from './audio';
+import { DamagePopup, EnemyProfile, ExplosiveBarrel, GamePhase } from './types';
 
 export interface HUDCallbacks {
-  onStateChange: (phase: GamePhase, round: number, reason?: string) => void;
+  onStateChange: (phase: GamePhase, round: number, profile: EnemyProfile, reason?: string) => void;
   onHUDUpdate: (data: HUDData) => void;
 }
 
 export interface HUDData {
   round: number;
+  enemyName: string;
   timeLeft: number;
   playerHp: number;
   playerMaxHp: number;
@@ -21,12 +23,19 @@ export interface HUDData {
   enemyMaxHp: number;
   ammo: number;
   maxAmmo: number;
-  reloadRatio: number; // 0 = not reloading, 0..1 = reloading progress
-  turnPickRatio: number; // 1 = ready
-  missileRatio: number; // 1 = ready
+  reloadRatio: number;
+  turnPickRatio: number;
+  missileRatio: number;
   armPunchReady: boolean;
   hasLOS: boolean;
   lockScreenPos: { x: number; y: number; visible: boolean; inRangePunch: boolean };
+  offscreenIndicator: {
+    visible: boolean;
+    x: number;
+    y: number;
+    angleDeg: number;
+    distanceMeters: number;
+  };
   stick: {
     active: boolean;
     mode: 'idle' | 'walk' | 'dash';
@@ -46,11 +55,14 @@ export class BattlingGame {
   private readonly arena = new Arena();
   private readonly effects = new EffectsManager();
   private readonly enemyAI = new EnemyAI();
+  private readonly sound = new SoundEngine();
   private readonly input: OneHandInput;
   private readonly hudCallbacks: HUDCallbacks;
 
+  private spriteBank!: LoadedSpriteBank;
   private player!: ATUnit;
   private enemy!: ATUnit;
+  private currentProfile: EnemyProfile = getEnemyProfile(1);
 
   private phase: GamePhase = 'title';
   private paused = false;
@@ -59,6 +71,7 @@ export class BattlingGame {
   private endDelayTimer = 0;
   private pendingPhase: GamePhase | null = null;
   private pendingReason = '';
+  private slowMoTimer = 0;
 
   // カメラ制御（クォータービュー）
   private readonly frustumSize = 24;
@@ -66,8 +79,8 @@ export class BattlingGame {
   private readonly camLookAhead = new THREE.Vector3(0, 0, -4.4);
   private readonly camTarget = new THREE.Vector3();
   private readonly camRightXZ = new THREE.Vector3();
-  private readonly camForwardXZ = new THREE.Vector3(); // 画面上（奥）方向
-  private readonly camToCameraXZ = new THREE.Vector3(); // 画面下（手前）方向
+  private readonly camForwardXZ = new THREE.Vector3();
+  private readonly camToCameraXZ = new THREE.Vector3();
   private shakeTime = 0;
   private shakeIntensity = 0;
 
@@ -76,7 +89,6 @@ export class BattlingGame {
   private readonly popups: DamagePopup[] = [];
 
   private lastTime = 0;
-  private rafId = 0;
 
   constructor(container: HTMLElement, hudCallbacks: HUDCallbacks) {
     this.container = container;
@@ -90,7 +102,6 @@ export class BattlingGame {
     this.renderer.toneMappingExposure = 1.05;
     container.appendChild(this.renderer.domElement);
 
-    // 正投影クォータービューカメラ
     const aspect = 9 / 16;
     this.camera = new THREE.OrthographicCamera(
       (-this.frustumSize * aspect) / 2,
@@ -109,9 +120,17 @@ export class BattlingGame {
     this.scene.add(this.effects.group);
 
     this.input = new OneHandInput(container, {
-      onFlick: (sx, sy) => this.handleFlick(sx, sy),
-      onTap: () => this.handleTap(),
+      onFlick: (sx, sy) => {
+        this.sound.unlock();
+        this.handleFlick(sx, sy);
+      },
+      onTap: () => {
+        this.sound.unlock();
+        this.handleTap();
+      },
     });
+
+    container.addEventListener('pointerdown', () => this.sound.unlock(), { passive: true });
 
     this.handleResize();
     window.addEventListener('resize', () => this.handleResize());
@@ -136,18 +155,25 @@ export class BattlingGame {
   }
 
   public async init(): Promise<void> {
-    const sprites = await loadATSprites();
-    this.player = new ATUnit(true, sprites.player, 100);
-    this.enemy = new ATUnit(false, sprites.enemy, 100);
+    this.spriteBank = await loadATSprites();
+    this.player = new ATUnit(true, this.spriteBank.player, 100);
+    this.enemy = new ATUnit(false, this.spriteBank.enemies.standard, 100);
     this.scene.add(this.player.group);
     this.scene.add(this.enemy.group);
 
     this.setupRound(1);
     this.phase = 'title';
-    this.hudCallbacks.onStateChange(this.phase, this.round);
+    this.hudCallbacks.onStateChange(this.phase, this.round, this.currentProfile);
 
     this.lastTime = performance.now();
     this.loop(this.lastTime);
+  }
+
+  public toggleMute(): boolean {
+    this.sound.unlock();
+    const next = !this.sound.isMuted();
+    this.sound.setMuted(next);
+    return next;
   }
 
   public handleResize(): void {
@@ -168,59 +194,65 @@ export class BattlingGame {
     this.paused = paused;
     if (paused) {
       this.input.reset();
+      this.sound.updateRoller(0);
     }
   }
 
   public startNewGame(): void {
+    this.sound.unlock();
     this.round = 1;
     this.setupRound(this.round);
     this.phase = 'playing';
     this.paused = false;
-    this.hudCallbacks.onStateChange(this.phase, this.round);
+    this.hudCallbacks.onStateChange(this.phase, this.round, this.currentProfile);
   }
 
   public nextBattle(): void {
+    this.sound.unlock();
     this.round += 1;
     this.setupRound(this.round);
     this.phase = 'playing';
     this.paused = false;
-    this.hudCallbacks.onStateChange(this.phase, this.round);
+    this.hudCallbacks.onStateChange(this.phase, this.round, this.currentProfile);
   }
 
   public retryBattle(): void {
+    this.sound.unlock();
     this.setupRound(this.round);
     this.phase = 'playing';
     this.paused = false;
-    this.hudCallbacks.onStateChange(this.phase, this.round);
+    this.hudCallbacks.onStateChange(this.phase, this.round, this.currentProfile);
   }
 
   private setupRound(round: number): void {
     this.effects.clear();
+    this.arena.resetBarrels();
     this.popups.length = 0;
     this.input.reset();
-    this.enemyAI.reset();
 
-    const enemyHp = 100 + (round - 1) * 18;
+    this.currentProfile = getEnemyProfile(round);
+    this.enemy.setSprites(this.spriteBank.enemies[this.currentProfile.archetype]);
+    this.enemyAI.reset(this.currentProfile.hpBase);
+
     this.player.reset(0, 18.5, -1, 100);
-    this.enemy.reset(0, -18.5, 1, enemyHp);
+    this.enemy.reset(0, -18.5, 1, this.currentProfile.hpBase);
+    // 敵ミサイルは開幕3秒後に初回発射可能に
+    this.enemy.missileCooldown = 3.2;
 
     this.timeLeft = 60;
     this.endDelayTimer = 0;
+    this.slowMoTimer = 0;
     this.pendingPhase = null;
     this.pendingReason = '';
+    this.sound.updateRoller(0);
 
-    // カメラ位置を即座に合わせる
     this.camTarget.copy(this.player.pos).add(this.camLookAhead);
     this.updateCamera(1);
   }
 
-  /**
-   * 画面入力（x: 右+, y: 下+）をXZワールド方向へ変換
-   */
   private screenDirToWorldXZ(sx: number, sy: number): THREE.Vector3 {
     const v = new THREE.Vector3();
     v.addScaledVector(this.camRightXZ, sx);
-    // 画面下(sy > 0)は camToCameraXZ（手前）、画面上(sy < 0)は camForwardXZ（奥）
     v.addScaledVector(this.camForwardXZ, -sy);
     if (v.lengthSq() > 1e-6) v.normalize();
     return v;
@@ -234,15 +266,23 @@ export class BattlingGame {
     const worldDir = this.screenDirToWorldXZ(sx, sy);
     if (worldDir.lengthSq() < 1e-4) return;
 
-    // 現在の慣性を完全に殺し、フリック方向へ瞬間的に急旋回＋小ダッシュ
-    this.player.vel.copy(worldDir).multiplyScalar(22.5);
-    this.player.facing.copy(worldDir);
-    this.player.turnPickCooldown = this.player.turnPickMaxCooldown;
-    this.player.turnPickBurstTimer = 0.22;
+    this.executeTurnPick(this.player, worldDir);
+  }
 
-    this.effects.spawnTurnPickSparks(this.player.pos, worldDir);
-    this.triggerShake(0.12, 0.22);
-    this.spawnPopup('TURN PICK!', this.player.pos, false, '#ffd166');
+  private executeTurnPick(unit: ATUnit, worldDir: THREE.Vector3): void {
+    unit.vel.copy(worldDir).multiplyScalar(22.5);
+    unit.facing.copy(worldDir);
+    unit.turnPickCooldown = unit.turnPickMaxCooldown;
+    unit.turnPickBurstTimer = 0.22;
+
+    this.effects.spawnTurnPickSparks(unit.pos, worldDir);
+    this.sound.playTurnPick();
+    if (unit.isPlayer) {
+      this.triggerShake(0.12, 0.22);
+      this.spawnPopup('TURN PICK!', unit.pos, false, '#ffd166');
+    } else {
+      this.spawnPopup('EVADE!', unit.pos, false, '#ff8fa3');
+    }
   }
 
   /** 【シングルタップ】コンテキスト攻撃（至近距離＝アームパンチ / 遠距離＝肩ミサイル） */
@@ -255,52 +295,109 @@ export class BattlingGame {
     const dirToEnemy = dist > 0.01 ? toEnemy.clone().divideScalar(dist) : this.player.facing.clone();
 
     if (dist <= this.armPunchRange) {
-      // 至近距離：アームパンチ
-      if (this.player.armPunchCooldown > 0) return;
-      this.player.armPunchCooldown = 0.9;
-      this.player.armPunchLungeTimer = 0.14;
-      this.player.facing.copy(dirToEnemy);
-
-      // 敵に向かって少し踏み込む
-      this.player.vel.copy(dirToEnemy).multiplyScalar(15);
-      this.effects.spawnArmPunchEffect(this.player.pos, dirToEnemy);
-      this.triggerShake(0.18, 0.42);
-
-      // ダメージ＋ノックバック（側面・背面ならCRITICAL 1.5倍）
-      const isCrit = this.isFlankOrBackHit(this.enemy, this.player.pos);
-      const dmg = Math.round(34 * (isCrit ? 1.5 : 1));
-      this.applyDamage(this.enemy, dmg, isCrit, 'ARM PUNCH!');
-
-      // 敵をノックバック
-      this.enemy.vel.addScaledVector(dirToEnemy, 16);
+      this.executeArmPunch(this.player, this.enemy, dirToEnemy, 34);
     } else if (this.player.missileCooldown <= 0) {
-      // 敵が離れていてサブゲージ満タン：肩ミサイル
-      this.player.missileCooldown = this.player.missileMaxCooldown;
-      this.player.facing.copy(dirToEnemy);
-      const origin = new THREE.Vector3(this.player.pos.x, 1.85, this.player.pos.z);
-      this.effects.spawnMissile('player', origin, dirToEnemy, 32, 16.5);
-      this.effects.spawnMuzzleFlash(origin);
-      this.triggerShake(0.1, 0.18);
-      this.spawnPopup('MISSILE!', this.player.pos, false, '#7bdff2');
+      this.executeMissile(this.player, dirToEnemy, 32);
     }
   }
 
-  /**
-   * 敵の側面・背面からの攻撃かを判定（正面 ±60° 以外なら CRITICAL）
-   */
+  private executeArmPunch(attacker: ATUnit, target: ATUnit, dir: THREE.Vector3, baseDmg: number): void {
+    if (attacker.armPunchCooldown > 0) return;
+    attacker.armPunchCooldown = attacker.isPlayer ? 0.9 : 1.5;
+    attacker.armPunchLungeTimer = 0.14;
+    attacker.facing.copy(dir);
+    attacker.vel.copy(dir).multiplyScalar(15);
+
+    this.effects.spawnArmPunchEffect(attacker.pos, dir);
+    this.sound.playArmPunch();
+    this.triggerShake(0.18, 0.42);
+
+    const isCrit = !target.isPlayer && this.isFlankOrBackHit(target, attacker.pos);
+    const dmg = Math.round(baseDmg * (isCrit ? 1.5 : 1));
+    this.applyDamage(target, dmg, isCrit, 'ARM PUNCH!');
+    target.vel.addScaledVector(dir, 16);
+
+    // 近くにあるドラム缶も吹き飛ばして誘爆させる
+    const punchPoint = attacker.pos.clone().addScaledVector(dir, 1.8);
+    for (const b of this.arena.barrels) {
+      if (b.alive && b.pos.distanceTo(punchPoint) <= 2.2) {
+        this.damageBarrel(b, 20);
+      }
+    }
+  }
+
+  private executeMissile(attacker: ATUnit, dir: THREE.Vector3, damage: number): void {
+    attacker.missileCooldown = attacker.isPlayer ? attacker.missileMaxCooldown : 6.8;
+    attacker.facing.copy(dir);
+    const origin = new THREE.Vector3(attacker.pos.x, 1.85, attacker.pos.z);
+    this.effects.spawnMissile(attacker.isPlayer ? 'player' : 'enemy', origin, dir, damage, attacker.isPlayer ? 16.5 : 13.8);
+    this.effects.spawnMuzzleFlash(origin);
+    this.sound.playMissileLaunch();
+    if (attacker.isPlayer) {
+      this.triggerShake(0.1, 0.18);
+      this.spawnPopup('MISSILE!', attacker.pos, false, '#7bdff2');
+    } else {
+      this.spawnPopup('ENEMY MISSILE!', attacker.pos, false, '#ff758f');
+    }
+  }
+
+  /** 爆発ドラム缶のダメージ＆連鎖誘爆 */
+  private damageBarrel(barrel: ExplosiveBarrel, dmg: number): void {
+    if (!barrel.alive) return;
+    barrel.hp -= dmg;
+    if (barrel.hp > 0) {
+      this.effects.spawnImpactSparks(new THREE.Vector3(barrel.pos.x, 0.8, barrel.pos.z), undefined, 6, 0.9);
+      this.sound.playRicochet();
+      return;
+    }
+
+    // 誘爆！
+    barrel.alive = false;
+    barrel.mesh.visible = false;
+    const blastPos = barrel.pos.clone();
+    this.effects.spawnExplosion(blastPos, true);
+    this.sound.playExplosion(true);
+    this.triggerShake(0.32, 0.65);
+    this.spawnPopup('BARREL BLAST!', blastPos, true, '#ff9f1c');
+
+    const blastRadius = 4.9;
+    const units = [this.player, this.enemy];
+    for (const u of units) {
+      if (!u.alive) continue;
+      const d = u.pos.distanceTo(blastPos);
+      if (d <= blastRadius) {
+        const falloff = 1 - (d / blastRadius) * 0.4;
+        const blastDmg = Math.round(38 * falloff);
+        const pushDir = new THREE.Vector3().subVectors(u.pos, blastPos).setY(0);
+        if (pushDir.lengthSq() > 1e-4) {
+          pushDir.normalize();
+          u.vel.addScaledVector(pushDir, 14 * falloff);
+        }
+        this.applyDamage(u, blastDmg, false, 'BLAST');
+      }
+    }
+
+    // 他のドラム缶への連鎖誘爆
+    for (const other of this.arena.barrels) {
+      if (other.alive && other.pos.distanceTo(blastPos) <= blastRadius) {
+        this.damageBarrel(other, 99);
+      }
+    }
+  }
+
   private isFlankOrBackHit(target: ATUnit, attackerPos: THREE.Vector3): boolean {
     const toAttacker = new THREE.Vector3().subVectors(attackerPos, target.pos);
     toAttacker.y = 0;
     if (toAttacker.lengthSq() < 1e-5) return false;
     toAttacker.normalize();
     const dot = target.facing.x * toAttacker.x + target.facing.z * toAttacker.z;
-    // cos(60°) = 0.5 未満なら側面・背面
     return dot < 0.5;
   }
 
   private applyDamage(target: ATUnit, amount: number, critical: boolean, customLabel?: string): void {
     if (!target.alive) return;
     target.takeDamage(amount);
+    this.sound.playHit(critical);
 
     if (customLabel) {
       this.spawnPopup(
@@ -316,12 +413,14 @@ export class BattlingGame {
     }
 
     if (!target.alive) {
-      // 撃破時の大爆散
       this.effects.spawnExplosion(target.pos, true);
+      this.sound.playExplosion(true);
+      this.sound.updateRoller(0);
       this.triggerShake(0.45, 0.85);
+      this.slowMoTimer = 0.55;
       this.pendingPhase = target.isPlayer ? 'defeat' : 'victory';
       this.pendingReason = target.isPlayer ? 'AT DESTROYED' : 'TARGET DESTROYED';
-      this.endDelayTimer = 1.35;
+      this.endDelayTimer = 1.4;
     }
   }
 
@@ -346,34 +445,38 @@ export class BattlingGame {
   }
 
   private loop = (now: number): void => {
-    this.rafId = requestAnimationFrame(this.loop);
-    const dt = Math.min(0.05, (now - this.lastTime) / 1000);
+    requestAnimationFrame(this.loop);
+    const rawDt = Math.min(0.05, (now - this.lastTime) / 1000);
     this.lastTime = now;
 
     if (!this.paused) {
-      this.update(dt);
+      let dt = rawDt;
+      if (this.slowMoTimer > 0) {
+        this.slowMoTimer -= rawDt;
+        dt = rawDt * 0.35;
+      }
+      this.update(dt, rawDt);
     }
     this.render();
     this.emitHUD();
   };
 
-  private update(dt: number): void {
-    // 爆散後のリザルト遷移ディレイ
+  private update(dt: number, rawDt: number): void {
     if (this.pendingPhase) {
-      this.endDelayTimer -= dt;
+      this.endDelayTimer -= rawDt;
       this.effects.updateParticles(dt);
       this.updatePopups(dt);
       this.updateCamera(dt);
       if (this.endDelayTimer <= 0) {
         this.phase = this.pendingPhase;
         this.pendingPhase = null;
-        this.hudCallbacks.onStateChange(this.phase, this.round, this.pendingReason);
+        this.hudCallbacks.onStateChange(this.phase, this.round, this.currentProfile, this.pendingReason);
       }
       return;
     }
 
     if (this.phase !== 'playing') {
-      // タイトル・リザルト時も軽くカメラとスプライト同期
+      this.sound.updateRoller(0);
       this.updateCamera(dt);
       this.effects.updateParticles(dt);
       this.player.updateVisuals(dt, this.camera, this.camRightXZ, this.camToCameraXZ, false, false, false);
@@ -381,58 +484,71 @@ export class BattlingGame {
       return;
     }
 
-    // 制限時間
     this.timeLeft = Math.max(0, this.timeLeft - dt);
     if (this.timeLeft <= 0) {
+      this.sound.updateRoller(0);
       if (this.player.hp > this.enemy.hp) {
         this.phase = 'victory';
-        this.hudCallbacks.onStateChange(this.phase, this.round, 'TIME UP - DECISION WIN');
+        this.hudCallbacks.onStateChange(this.phase, this.round, this.currentProfile, 'TIME UP - DECISION WIN');
       } else {
         this.phase = 'defeat';
-        this.hudCallbacks.onStateChange(this.phase, this.round, 'TIME UP');
+        this.hudCallbacks.onStateChange(this.phase, this.round, this.currentProfile, 'TIME UP');
       }
       return;
     }
 
-    // クールダウン更新
     this.tickUnitTimers(this.player, dt);
     this.tickUnitTimers(this.enemy, dt);
 
-    // プレイヤー移動
     const pMove = this.updatePlayerMovement(dt);
 
-    // 敵AI移動＆射撃意志
-    const aiOut = this.enemyAI.update(dt, this.enemy, this.player, this.arena, this.round);
+    // ローラーダッシュ走行音
+    const dashIntensity = pMove.isDashing ? Math.min(1, this.player.vel.length() / 11) : 0;
+    this.sound.updateRoller(dashIntensity);
+
+    const aiOut = this.enemyAI.update(dt, this.enemy, this.player, this.arena, this.currentProfile);
+    if (aiOut.wantsTurnPickDir) {
+      this.executeTurnPick(this.enemy, aiOut.wantsTurnPickDir);
+    }
     this.updateEnemyMovement(dt, aiOut);
 
-    // 機体同士の押し出し
+    // 敵の特殊攻撃（アームパンチ / 肩ミサイル）
+    if (this.enemy.alive && this.player.alive) {
+      const toP = new THREE.Vector3().subVectors(this.player.pos, this.enemy.pos).setY(0);
+      const dirToP = toP.lengthSq() > 1e-4 ? toP.normalize() : this.enemy.facing.clone();
+      if (aiOut.wantsArmPunch) {
+        this.executeArmPunch(this.enemy, this.player, dirToP, 24);
+      } else if (aiOut.wantsMissile) {
+        this.executeMissile(this.enemy, dirToP, 22);
+      }
+    }
+
     this.resolveUnitSeparation();
 
     // 自動ロックオン＆自動射撃（プレイヤー）
-    const playerHasLOS = this.player.alive && this.enemy.alive && this.arena.hasLineOfSight(this.player.pos, this.enemy.pos);
+    const playerHasLOS =
+      this.player.alive && this.enemy.alive && this.arena.hasLineOfSight(this.player.pos, this.enemy.pos);
     if (playerHasLOS) {
       this.tryFireMachineGun(this.player, this.enemy, 7.5, 0.145, 0.035);
     }
 
     // 敵マシンガン射撃
     if (aiOut.wantsFire && this.enemy.alive && this.player.alive) {
-      const fireInterval = Math.max(0.14, 0.23 - (this.round - 1) * 0.014);
-      const spread = Math.max(0.04, 0.1 - (this.round - 1) * 0.01);
-      const dmg = 6 + Math.min(3, Math.floor((this.round - 1) * 0.7));
-      this.tryFireMachineGun(this.enemy, this.player, dmg, fireInterval, spread);
+      const spread = Math.max(0.04, 0.095 - (this.round - 1) * 0.008);
+      this.tryFireMachineGun(
+        this.enemy,
+        this.player,
+        this.currentProfile.bulletDamage,
+        this.currentProfile.fireInterval,
+        spread
+      );
     }
 
-    // 弾・ミサイル更新
     this.updateProjectiles(dt);
-
-    // エフェクト・ポップアップ更新
     this.effects.updateParticles(dt);
     this.updatePopups(dt);
-
-    // カメラ追従
     this.updateCamera(dt);
 
-    // 機体ビジュアル同期
     this.player.updateVisuals(
       dt,
       this.camera,
@@ -466,6 +582,9 @@ export class BattlingGame {
       if (u.reloadTimer <= 0) {
         u.reloadTimer = 0;
         u.ammo = u.maxAmmo;
+        if (u.isPlayer) {
+          this.sound.playReloadDone();
+        }
       }
     }
   }
@@ -478,7 +597,6 @@ export class BattlingGame {
     let isDashing = false;
 
     if (p.turnPickBurstTimer > 0) {
-      // ターンピック瞬間小ダッシュ中は減衰を抑えてキレを出す
       p.vel.multiplyScalar(Math.pow(0.25, dt));
       isDashing = true;
     } else if (p.armPunchLungeTimer > 0) {
@@ -487,21 +605,17 @@ export class BattlingGame {
       const worldDir = this.screenDirToWorldXZ(this.input.state.screenDirX, this.input.state.screenDirY);
 
       if (this.input.state.mode === 'walk') {
-        // 【浅いドラッグ】通常歩行：遅め、素直なレスポンス
         isWalking = true;
         const walkSpeed = 4.4 * (0.55 + 0.45 * this.input.state.magnitude);
         const targetVel = worldDir.clone().multiplyScalar(walkSpeed);
         p.vel.lerp(targetVel, Math.min(1, dt * 14));
       } else {
-        // 【深いドラッグ】ローラーダッシュ：高速＋慣性ドリフト
         isDashing = true;
         const dashSpeed = 11.4;
         const targetVel = worldDir.clone().multiplyScalar(dashSpeed);
-        // 慣性ドリフト（応答をやや低めにしてドリフト感を出す）
         p.vel.lerp(targetVel, Math.min(1, dt * 4.2));
       }
 
-      // 移動中に敵への射線が切れていれば進行方向を向き、射線が通っていれば敵を向く
       if (this.enemy.alive && this.arena.hasLineOfSight(p.pos, this.enemy.pos)) {
         const toEnemy = new THREE.Vector3().subVectors(this.enemy.pos, p.pos).setY(0).normalize();
         p.facing.lerp(toEnemy, Math.min(1, dt * 12)).normalize();
@@ -509,7 +623,6 @@ export class BattlingGame {
         p.facing.lerp(worldDir, Math.min(1, dt * 10)).normalize();
       }
     } else {
-      // 指（マウス）を離した瞬間は強めのブレーキをかけてピタッと止まりやすくする
       const brakeFactor = Math.exp(-13.5 * dt);
       p.vel.multiplyScalar(brakeFactor);
       if (p.vel.lengthSq() < 0.04) p.vel.set(0, 0, 0);
@@ -523,10 +636,8 @@ export class BattlingGame {
     p.pos.addScaledVector(p.vel, dt);
     this.arena.resolveCircleCollision(p.pos, p.vel, p.radius);
 
-    // ローラーダッシュ時の3D土煙パーティクル
     if (p.shouldSpawnDust(dt, isDashing)) {
-      const moveDir = p.vel.clone().normalize();
-      this.effects.spawnDust(p.pos, moveDir);
+      this.effects.spawnDust(p.pos, p.vel.clone().normalize());
     }
 
     return { isWalking, isDashing };
@@ -536,12 +647,19 @@ export class BattlingGame {
     const e = this.enemy;
     if (!e.alive) return;
 
-    const lerpRate = aiOut.isDashing ? 4.4 : 10.0;
-    e.vel.lerp(aiOut.desiredVel, Math.min(1, dt * lerpRate));
+    if (e.turnPickBurstTimer > 0) {
+      e.vel.multiplyScalar(Math.pow(0.25, dt));
+    } else if (e.armPunchLungeTimer > 0) {
+      e.vel.multiplyScalar(Math.pow(0.15, dt));
+    } else {
+      const lerpRate = aiOut.isDashing ? 4.4 : 10.0;
+      e.vel.lerp(aiOut.desiredVel, Math.min(1, dt * lerpRate));
+    }
+
     e.pos.addScaledVector(e.vel, dt);
     this.arena.resolveCircleCollision(e.pos, e.vel, e.radius);
 
-    if (e.shouldSpawnDust(dt, aiOut.isDashing)) {
+    if (e.shouldSpawnDust(dt, aiOut.isDashing || e.turnPickBurstTimer > 0)) {
       this.effects.spawnDust(e.pos, e.vel.clone().normalize());
     }
   }
@@ -577,10 +695,8 @@ export class BattlingGame {
     if (toTarget.lengthSq() < 1e-4) return;
     toTarget.normalize();
 
-    // 射撃時は敵方向へ向きを補正
     shooter.facing.copy(toTarget);
 
-    // わずかな集弾バラつき
     const angle = (Math.random() - 0.5) * 2 * spread;
     const cos = Math.cos(angle);
     const sin = Math.sin(angle);
@@ -597,6 +713,7 @@ export class BattlingGame {
       damage,
       shooter.isPlayer ? 40 : 32
     );
+    this.sound.playMachineGun(shooter.isPlayer);
 
     shooter.fireCooldown = interval;
     shooter.ammo -= 1;
@@ -615,10 +732,8 @@ export class BattlingGame {
       }
 
       pr.prevPos.copy(pr.pos);
-
       const target = pr.owner === 'player' ? this.enemy : this.player;
 
-      // 肩ミサイルの緩やかな追尾
       if (pr.kind === 'missile' && target.alive) {
         const desired = new THREE.Vector3(
           target.pos.x - pr.pos.x,
@@ -626,7 +741,7 @@ export class BattlingGame {
           target.pos.z - pr.pos.z
         ).normalize();
         const currentDir = pr.vel.clone().normalize();
-        currentDir.lerp(desired, Math.min(1, dt * 3.1)).normalize();
+        currentDir.lerp(desired, Math.min(1, dt * (pr.owner === 'player' ? 3.1 : 2.1))).normalize();
         pr.vel.copy(currentDir).multiplyScalar(pr.speed);
 
         pr.smokeTimer -= dt;
@@ -647,30 +762,53 @@ export class BattlingGame {
         const normal = new THREE.Vector3(wallHit.nx, 0.2, wallHit.nz).normalize();
         if (pr.kind === 'missile') {
           this.effects.spawnExplosion(hitPos, false);
+          this.sound.playExplosion(false);
           this.triggerShake(0.14, 0.28);
         } else {
           this.effects.spawnImpactSparks(hitPos, normal, 7, 0.85);
+          this.sound.playRicochet();
         }
         this.effects.removeProjectileAt(i);
         continue;
       }
 
-      // 2. 機体との命中判定
+      // 2. 爆発ドラム缶との衝突判定
+      let hitBarrel = false;
+      for (const b of this.arena.barrels) {
+        if (!b.alive) continue;
+        const hitR = b.radius + (pr.kind === 'missile' ? 0.5 : 0.22);
+        const dx = pr.pos.x - b.pos.x;
+        const dz = pr.pos.z - b.pos.z;
+        if (dx * dx + dz * dz <= hitR * hitR) {
+          this.damageBarrel(b, pr.kind === 'missile' ? 99 : pr.damage);
+          this.effects.removeProjectileAt(i);
+          hitBarrel = true;
+          break;
+        }
+      }
+      if (hitBarrel) continue;
+
+      // 3. 機体との命中判定
       if (target.alive) {
         const hitRadius = target.radius + (pr.kind === 'missile' ? 0.55 : 0.25);
         const dx = pr.pos.x - target.pos.x;
         const dz = pr.pos.z - target.pos.z;
         if (dx * dx + dz * dz <= hitRadius * hitRadius) {
-          // 側面・背面ヒット判定（弾が飛んできた元の方向を基準）
           const hitOrigin = pr.pos.clone().sub(pr.vel);
           const isCrit = !target.isPlayer && this.isFlankOrBackHit(target, hitOrigin);
           const finalDmg = Math.round(pr.damage * (isCrit ? 1.5 : 1));
 
           if (pr.kind === 'missile') {
             this.effects.spawnExplosion(pr.pos, false);
+            this.sound.playExplosion(false);
             this.triggerShake(0.2, 0.4);
           } else {
-            this.effects.spawnImpactSparks(pr.pos, pr.vel.clone().negate().normalize(), isCrit ? 12 : 6, isCrit ? 1.2 : 0.9);
+            this.effects.spawnImpactSparks(
+              pr.pos,
+              pr.vel.clone().negate().normalize(),
+              isCrit ? 12 : 6,
+              isCrit ? 1.2 : 0.9
+            );
           }
 
           this.applyDamage(target, finalDmg, isCrit);
@@ -693,7 +831,6 @@ export class BattlingGame {
   }
 
   private updateCamera(dt: number): void {
-    // 自機を画面のやや下寄りに配置するため、注視点を前方（-Z）へオフセット
     const desiredTarget = new THREE.Vector3(
       this.player.pos.x * 0.65,
       0,
@@ -715,7 +852,6 @@ export class BattlingGame {
     this.camera.lookAt(this.camTarget);
     this.camera.updateMatrixWorld();
 
-    // カメラ基準のXZ基底ベクトルを更新
     this.camToCameraXZ.set(this.camOffset.x, 0, this.camOffset.z).normalize();
     this.camForwardXZ.copy(this.camToCameraXZ).negate();
     this.camRightXZ.crossVectors(this.camForwardXZ, new THREE.Vector3(0, 1, 0)).normalize();
@@ -736,6 +872,8 @@ export class BattlingGame {
   }
 
   private emitHUD(): void {
+    const w = this.container.clientWidth || 360;
+    const h = this.container.clientHeight || 640;
     const dist = this.player.pos.distanceTo(this.enemy.pos);
     const hasLOS =
       this.player.alive &&
@@ -745,6 +883,44 @@ export class BattlingGame {
     const enemyScreen = this.projectToScreen(
       new THREE.Vector3(this.enemy.pos.x, 1.3, this.enemy.pos.z)
     );
+
+    // 敵が画面外かどうかを判定して、画面端の方向マーカーを計算
+    const padX = 28;
+    const padTop = 94;
+    const padBottom = 132;
+    const isOffscreen =
+      this.phase === 'playing' &&
+      this.enemy.alive &&
+      (enemyScreen.x < 16 ||
+        enemyScreen.x > w - 16 ||
+        enemyScreen.y < 64 ||
+        enemyScreen.y > h - 105);
+
+    let indX = w * 0.5;
+    let indY = h * 0.5;
+    let angleDeg = 0;
+
+    if (isOffscreen) {
+      const cx = w * 0.5;
+      const cy = h * 0.5;
+      const dx = enemyScreen.x - cx;
+      const dy = enemyScreen.y - cy;
+      angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
+
+      const halfW = w * 0.5 - padX;
+      const topLim = -(cy - padTop);
+      const botLim = h - padBottom - cy;
+
+      let scale = Infinity;
+      if (dx > 1e-4) scale = Math.min(scale, halfW / dx);
+      else if (dx < -1e-4) scale = Math.min(scale, -halfW / dx);
+      if (dy > 1e-4) scale = Math.min(scale, botLim / dy);
+      else if (dy < -1e-4) scale = Math.min(scale, topLim / dy);
+
+      if (!Number.isFinite(scale)) scale = 0;
+      indX = cx + dx * scale;
+      indY = cy + dy * scale;
+    }
 
     const projectedPopups = this.popups.map((p) => {
       const s = this.projectToScreen(p.worldPos);
@@ -760,6 +936,7 @@ export class BattlingGame {
 
     this.hudCallbacks.onHUDUpdate({
       round: this.round,
+      enemyName: this.currentProfile.name,
       timeLeft: this.timeLeft,
       playerHp: Math.ceil(this.player.hp),
       playerMaxHp: this.player.maxHp,
@@ -780,8 +957,15 @@ export class BattlingGame {
       lockScreenPos: {
         x: enemyScreen.x,
         y: enemyScreen.y,
-        visible: this.phase === 'playing' && this.enemy.alive,
+        visible: this.phase === 'playing' && this.enemy.alive && !isOffscreen,
         inRangePunch: dist <= this.armPunchRange,
+      },
+      offscreenIndicator: {
+        visible: isOffscreen,
+        x: indX,
+        y: indY,
+        angleDeg,
+        distanceMeters: Math.round(dist * 1.5),
       },
       stick: {
         active: this.input.state.active,

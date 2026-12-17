@@ -7,7 +7,7 @@ export class ATUnit {
   public readonly spriteMesh: THREE.Mesh;
   public readonly shadowMesh: THREE.Mesh;
   private readonly spriteMat: THREE.MeshBasicMaterial;
-  private readonly sprites: SpritePair;
+  private sprites: SpritePair;
   private lockRing: THREE.Mesh | null = null;
 
   public pos = new THREE.Vector3();
@@ -96,6 +96,12 @@ export class ATUnit {
       this.lockRing.position.y = 0.05;
       this.group.add(this.lockRing);
     }
+  }
+
+  public setSprites(sprites: SpritePair): void {
+    this.sprites = sprites;
+    this.spriteMat.map = sprites.front;
+    this.spriteMat.needsUpdate = true;
   }
 
   public reset(x: number, z: number, facingZ: number, maxHp: number): void {

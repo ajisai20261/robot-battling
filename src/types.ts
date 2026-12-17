@@ -11,6 +11,28 @@ export interface ObstacleBox {
   mesh: THREE.Mesh;
 }
 
+export interface ExplosiveBarrel {
+  id: string;
+  pos: THREE.Vector3;
+  radius: number;
+  hp: number;
+  maxHp: number;
+  alive: boolean;
+  mesh: THREE.Group;
+}
+
+export type EnemyArchetype = 'standard' | 'striker' | 'heavy' | 'ace';
+
+export interface EnemyProfile {
+  archetype: EnemyArchetype;
+  name: string;
+  subtitle: string;
+  hpBase: number;
+  speedMul: number;
+  fireInterval: number;
+  bulletDamage: number;
+}
+
 export type GamePhase = 'title' | 'playing' | 'victory' | 'defeat';
 
 export type MoveMode = 'idle' | 'walk' | 'dash';

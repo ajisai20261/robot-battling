@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ObstacleBox } from './types';
+import { ExplosiveBarrel, ObstacleBox } from './types';
 
 export const ARENA_HALF_W = 14;
 export const ARENA_HALF_D = 24;
@@ -133,11 +133,71 @@ function createConcreteTexture(): THREE.CanvasTexture {
 export class Arena {
   public readonly group = new THREE.Group();
   public readonly obstacles: ObstacleBox[] = [];
+  public readonly barrels: ExplosiveBarrel[] = [];
 
   constructor() {
     this.buildGround();
     this.buildPerimeterWalls();
     this.buildCoverObstacles();
+    this.buildBarrels();
+  }
+
+  private buildBarrels(): void {
+    const bodyGeo = new THREE.CylinderGeometry(0.46, 0.46, 1.35, 14);
+    const bandGeo = new THREE.CylinderGeometry(0.48, 0.48, 0.24, 14);
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: 0xc92a2a,
+      roughness: 0.55,
+      metalness: 0.35,
+    });
+    const bandMat = new THREE.MeshStandardMaterial({
+      color: 0xf4b942,
+      roughness: 0.6,
+      metalness: 0.2,
+    });
+
+    const positions: Array<[number, number]> = [
+      [-2.3, 0.0],
+      [2.3, 0.0],
+      [-3.5, 8.2],
+      [3.5, -8.2],
+      [9.4, 3.8],
+      [-9.4, -3.8],
+    ];
+
+    positions.forEach(([x, z], idx) => {
+      const holder = new THREE.Group();
+      const body = new THREE.Mesh(bodyGeo, bodyMat);
+      body.position.y = 0.68;
+      body.castShadow = true;
+      body.receiveShadow = true;
+      holder.add(body);
+
+      const band = new THREE.Mesh(bandGeo, bandMat);
+      band.position.y = 0.72;
+      holder.add(band);
+
+      holder.position.set(x, 0, z);
+      this.group.add(holder);
+
+      this.barrels.push({
+        id: `barrel_${idx}`,
+        pos: new THREE.Vector3(x, 0, z),
+        radius: 0.52,
+        hp: 15,
+        maxHp: 15,
+        alive: true,
+        mesh: holder,
+      });
+    });
+  }
+
+  public resetBarrels(): void {
+    for (const b of this.barrels) {
+      b.hp = b.maxHp;
+      b.alive = true;
+      b.mesh.visible = true;
+    }
   }
 
   private buildGround(): void {
@@ -362,6 +422,28 @@ export class Arena {
             vel.z -= vn * nz;
           }
         }
+      }
+    }
+
+    // 生存中の爆発ドラム缶との押し出し
+    for (const b of this.barrels) {
+      if (!b.alive) continue;
+      const dx = pos.x - b.pos.x;
+      const dz = pos.z - b.pos.z;
+      const minD = radius + b.radius;
+      const distSq = dx * dx + dz * dz;
+      if (distSq < minD * minD && distSq > 1e-6) {
+        const dist = Math.sqrt(distSq);
+        const nx = dx / dist;
+        const nz = dz / dist;
+        pos.x += nx * (minD - dist);
+        pos.z += nz * (minD - dist);
+        const vn = vel.x * nx + vel.z * nz;
+        if (vn < 0) {
+          vel.x -= vn * nx;
+          vel.z -= vn * nz;
+        }
+        collided = true;
       }
     }
 

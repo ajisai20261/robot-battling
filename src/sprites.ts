@@ -1,8 +1,14 @@
 import * as THREE from 'three';
+import { EnemyArchetype } from './types';
 
 export interface SpritePair {
   front: THREE.Texture;
   back: THREE.Texture;
+}
+
+export interface LoadedSpriteBank {
+  player: SpritePair;
+  enemies: Record<EnemyArchetype, SpritePair>;
 }
 
 interface Palette {
@@ -289,9 +295,9 @@ function imageToTexture(img: HTMLImageElement): THREE.Texture {
 }
 
 /**
- * 敵機識別用に、読み込んだATイラストの緑装甲部分をダークブルーグレー系へ色調変換
+ * 敵アーキタイプ別に、読み込んだATイラストの緑装甲部分を色調変換
  */
-function imageToEnemyTexture(img: HTMLImageElement): THREE.CanvasTexture {
+function imageToEnemyTexture(img: HTMLImageElement, archetype: EnemyArchetype): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = img.naturalWidth;
   canvas.height = img.naturalHeight;
@@ -300,6 +306,16 @@ function imageToEnemyTexture(img: HTMLImageElement): THREE.CanvasTexture {
 
   const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
   const d = imgData.data;
+
+  // アーキタイプごとのRGB乗数（輝度ベース）
+  const mulMap: Record<EnemyArchetype, [number, number, number]> = {
+    standard: [0.76, 0.88, 1.16], // クールなブルーグレー
+    striker: [1.18, 0.88, 0.56],  // 砂漠オレンジ／アンバー
+    heavy: [0.72, 0.72, 0.76],    // 重装ダークガンメタル
+    ace: [1.22, 0.54, 0.52],      // 深紅レッドショルダー風エース
+  };
+  const [mr, mg, mb] = mulMap[archetype];
+
   for (let i = 0; i < d.length; i += 4) {
     if (d[i + 3] < 10) continue;
     const r = d[i];
@@ -307,12 +323,12 @@ function imageToEnemyTexture(img: HTMLImageElement): THREE.CanvasTexture {
     const b = d[i + 2];
     // 赤いカメラアイ（Rが突出）はそのまま維持
     if (r > g + 35 && r > b + 35) continue;
-    // 緑系装甲（GがBより高め）をダークブルーグレー系へシフト
+    // 緑系装甲（GがBより高め）をシフト
     if (g > b + 8) {
       const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-      d[i] = Math.min(255, Math.round(lum * 0.78));
-      d[i + 1] = Math.min(255, Math.round(lum * 0.88));
-      d[i + 2] = Math.min(255, Math.round(lum * 1.16));
+      d[i] = Math.min(255, Math.round(lum * mr));
+      d[i + 1] = Math.min(255, Math.round(lum * mg));
+      d[i + 2] = Math.min(255, Math.round(lum * mb));
     }
   }
   ctx.putImageData(imgData, 0, 0);
@@ -329,7 +345,7 @@ function imageToEnemyTexture(img: HTMLImageElement): THREE.CanvasTexture {
  * public/sprites/at_front.png と at_back.png を読み込み、
  * 存在しない場合はCanvas仮スプライトを自動生成する。
  */
-export async function loadATSprites(): Promise<{ player: SpritePair; enemy: SpritePair }> {
+export async function loadATSprites(): Promise<LoadedSpriteBank> {
   const [frontImg, backImg] = await Promise.all([
     tryLoadImage('./sprites/at_front.png'),
     tryLoadImage('./sprites/at_back.png'),
@@ -342,15 +358,21 @@ export async function loadATSprites(): Promise<{ player: SpritePair; enemy: Spri
     ? imageToTexture(backImg)
     : createProceduralATTexture('back', PLAYER_PALETTE);
 
-  const enemyFront = frontImg
-    ? imageToEnemyTexture(frontImg)
-    : createProceduralATTexture('front', ENEMY_PALETTE);
-  const enemyBack = backImg
-    ? imageToEnemyTexture(backImg)
-    : createProceduralATTexture('back', ENEMY_PALETTE);
+  const archetypes: EnemyArchetype[] = ['standard', 'striker', 'heavy', 'ace'];
+  const enemies = {} as Record<EnemyArchetype, SpritePair>;
+  for (const arch of archetypes) {
+    enemies[arch] = {
+      front: frontImg
+        ? imageToEnemyTexture(frontImg, arch)
+        : createProceduralATTexture('front', ENEMY_PALETTE),
+      back: backImg
+        ? imageToEnemyTexture(backImg, arch)
+        : createProceduralATTexture('back', ENEMY_PALETTE),
+    };
+  }
 
   return {
     player: { front: playerFront, back: playerBack },
-    enemy: { front: enemyFront, back: enemyBack },
+    enemies,
   };
 }

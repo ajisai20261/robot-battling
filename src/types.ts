@@ -21,7 +21,7 @@ export interface ExplosiveBarrel {
   mesh: THREE.Group;
 }
 
-export type EnemyArchetype = 'standard' | 'striker' | 'heavy' | 'ace';
+export type EnemyArchetype = 'standard' | 'sniper' | 'heavy' | 'ace' | 'boss';
 
 export interface EnemyProfile {
   archetype: EnemyArchetype;
@@ -31,6 +31,9 @@ export interface EnemyProfile {
   speedMul: number;
   fireInterval: number;
   bulletDamage: number;
+  bulletSpeed: number;
+  spread: number;
+  spriteScale: number;
 }
 
 export type GamePhase = 'title' | 'playing' | 'victory' | 'defeat';

@@ -47,6 +47,7 @@ export class ATUnit {
   private readonly baseColor: THREE.Color;
   private readonly spriteHeight = 2.45;
   private readonly spriteWidth = 2.45;
+  private visualScale = 1.0;
 
   constructor(isPlayer: boolean, sprites: SpritePair, maxHp = 100) {
     this.isPlayer = isPlayer;
@@ -96,6 +97,12 @@ export class ATUnit {
       this.lockRing.position.y = 0.05;
       this.group.add(this.lockRing);
     }
+  }
+
+  public setVisualScale(scale: number): void {
+    this.visualScale = scale;
+    this.spriteMesh.scale.y = scale;
+    this.shadowMesh.scale.setScalar(scale);
   }
 
   public setSprites(sprites: SpritePair): void {
@@ -193,7 +200,8 @@ export class ATUnit {
     }
 
     const flipX = rightDot >= 0 ? 1 : -1;
-    this.spriteMesh.scale.x = flipX;
+    this.spriteMesh.scale.x = flipX * this.visualScale;
+    this.spriteMesh.scale.y = this.visualScale;
 
     // 3. 歩行ボビング（浅いドラッグ時）
     let bobY = 0;
@@ -203,7 +211,7 @@ export class ATUnit {
     } else {
       this.bobPhase = 0;
     }
-    this.spriteMesh.position.y = this.spriteHeight * 0.5 + bobY;
+    this.spriteMesh.position.y = this.spriteHeight * this.visualScale * 0.5 + bobY;
 
     // 4. ローラーダッシュ時の進行方向への傾き
     let targetTilt = 0;

@@ -307,12 +307,13 @@ function imageToEnemyTexture(img: HTMLImageElement, archetype: EnemyArchetype): 
   const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
   const d = imgData.data;
 
-  // アーキタイプごとのRGB乗数（輝度ベース）
+  // アーキタイプごとのRGB乗数（フォールバック色調変換用）
   const mulMap: Record<EnemyArchetype, [number, number, number]> = {
-    standard: [0.76, 0.88, 1.16], // クールなブルーグレー
-    striker: [1.18, 0.88, 0.56],  // 砂漠オレンジ／アンバー
-    heavy: [0.72, 0.72, 0.76],    // 重装ダークガンメタル
-    ace: [1.22, 0.54, 0.52],      // 深紅レッドショルダー風エース
+    standard: [0.76, 0.88, 1.16],
+    sniper: [0.68, 0.74, 0.68],
+    heavy: [1.18, 0.96, 0.68],
+    ace: [1.22, 0.54, 0.52],
+    boss: [1.12, 0.72, 0.52],
   };
   const [mr, mg, mb] = mulMap[archetype];
 
@@ -342,13 +343,32 @@ function imageToEnemyTexture(img: HTMLImageElement, archetype: EnemyArchetype): 
 }
 
 /**
- * public/sprites/at_front.png と at_back.png を読み込み、
- * 存在しない場合はCanvas仮スプライトを自動生成する。
+ * public/sprites/ 以下の自機・敵機スプライトを読み込み、
+ * 存在しない場合はCanvas仮スプライトまたは色調変換で補完する。
  */
 export async function loadATSprites(): Promise<LoadedSpriteBank> {
-  const [frontImg, backImg] = await Promise.all([
+  const [
+    frontImg,
+    backImg,
+    sniperFrontImg,
+    sniperBackImg,
+    heavyFrontImg,
+    heavyBackImg,
+    aceFrontImg,
+    aceBackImg,
+    bossFrontImg,
+    bossBackImg,
+  ] = await Promise.all([
     tryLoadImage('./sprites/at_front.png'),
     tryLoadImage('./sprites/at_back.png'),
+    tryLoadImage('./sprites/enemy_sniper_front.png'),
+    tryLoadImage('./sprites/enemy_sniper_back.png'),
+    tryLoadImage('./sprites/enemy_heavy_front.png'),
+    tryLoadImage('./sprites/enemy_heavy_back.png'),
+    tryLoadImage('./sprites/enemy_ace_front.png'),
+    tryLoadImage('./sprites/enemy_ace_back.png'),
+    tryLoadImage('./sprites/enemy_boss_front.png'),
+    tryLoadImage('./sprites/enemy_boss_back.png'),
   ]);
 
   const playerFront = frontImg
@@ -358,18 +378,30 @@ export async function loadATSprites(): Promise<LoadedSpriteBank> {
     ? imageToTexture(backImg)
     : createProceduralATTexture('back', PLAYER_PALETTE);
 
-  const archetypes: EnemyArchetype[] = ['standard', 'striker', 'heavy', 'ace'];
-  const enemies = {} as Record<EnemyArchetype, SpritePair>;
-  for (const arch of archetypes) {
-    enemies[arch] = {
-      front: frontImg
+  const makeEnemyPair = (
+    arch: EnemyArchetype,
+    customF: HTMLImageElement | null,
+    customB: HTMLImageElement | null
+  ): SpritePair => ({
+    front: customF
+      ? imageToTexture(customF)
+      : frontImg
         ? imageToEnemyTexture(frontImg, arch)
         : createProceduralATTexture('front', ENEMY_PALETTE),
-      back: backImg
+    back: customB
+      ? imageToTexture(customB)
+      : backImg
         ? imageToEnemyTexture(backImg, arch)
         : createProceduralATTexture('back', ENEMY_PALETTE),
-    };
-  }
+  });
+
+  const enemies: Record<EnemyArchetype, SpritePair> = {
+    standard: makeEnemyPair('standard', null, null),
+    sniper: makeEnemyPair('sniper', sniperFrontImg, sniperBackImg),
+    heavy: makeEnemyPair('heavy', heavyFrontImg, heavyBackImg),
+    ace: makeEnemyPair('ace', aceFrontImg, aceBackImg),
+    boss: makeEnemyPair('boss', bossFrontImg, bossBackImg),
+  };
 
   return {
     player: { front: playerFront, back: playerBack },

@@ -232,6 +232,7 @@ export class BattlingGame {
 
     this.currentProfile = getEnemyProfile(round);
     this.enemy.setSprites(this.spriteBank.enemies[this.currentProfile.archetype]);
+    this.enemy.setVisualScale(this.currentProfile.spriteScale);
     this.enemyAI.reset(this.currentProfile.hpBase);
 
     this.player.reset(0, 18.5, -1, 100);
@@ -529,18 +530,18 @@ export class BattlingGame {
     const playerHasLOS =
       this.player.alive && this.enemy.alive && this.arena.hasLineOfSight(this.player.pos, this.enemy.pos);
     if (playerHasLOS) {
-      this.tryFireMachineGun(this.player, this.enemy, 7.5, 0.145, 0.035);
+      this.tryFireMachineGun(this.player, this.enemy, 7.5, 0.145, 0.035, 40);
     }
 
-    // 敵マシンガン射撃
+    // 敵射撃（アーキタイプ別の弾速・精度・連射間隔を適用）
     if (aiOut.wantsFire && this.enemy.alive && this.player.alive) {
-      const spread = Math.max(0.04, 0.095 - (this.round - 1) * 0.008);
       this.tryFireMachineGun(
         this.enemy,
         this.player,
         this.currentProfile.bulletDamage,
         this.currentProfile.fireInterval,
-        spread
+        this.currentProfile.spread,
+        this.currentProfile.bulletSpeed
       );
     }
 
@@ -686,7 +687,8 @@ export class BattlingGame {
     target: ATUnit,
     damage: number,
     interval: number,
-    spread: number
+    spread: number,
+    bulletSpeed: number
   ): void {
     if (shooter.reloadTimer > 0 || shooter.fireCooldown > 0) return;
 
@@ -711,7 +713,7 @@ export class BattlingGame {
       shooter.getMuzzlePosition(),
       shotDir,
       damage,
-      shooter.isPlayer ? 40 : 32
+      bulletSpeed
     );
     this.sound.playMachineGun(shooter.isPlayer);
 

@@ -22,38 +22,62 @@ const PROFILES: Record<EnemyArchetype, EnemyProfile> = {
     speedMul: 1.0,
     fireInterval: 0.22,
     bulletDamage: 6,
+    bulletSpeed: 32,
+    spread: 0.09,
+    spriteScale: 1.0,
   },
-  striker: {
-    archetype: 'striker',
-    name: 'STRIKER AT',
-    subtitle: '近接格闘型・高速アームパンチ仕様',
-    hpBase: 112,
-    speedMul: 1.2,
-    fireInterval: 0.24,
-    bulletDamage: 6,
+  sniper: {
+    archetype: 'sniper',
+    name: 'SNIPER AT',
+    subtitle: '狙撃仕様・遠距離高威力ライフル',
+    hpBase: 95,
+    speedMul: 1.06,
+    fireInterval: 0.88,
+    bulletDamage: 18,
+    bulletSpeed: 54,
+    spread: 0.015,
+    spriteScale: 1.02,
   },
   heavy: {
     archetype: 'heavy',
     name: 'HEAVY AT',
-    subtitle: '重装砲撃型・肩ミサイル搭載機',
+    subtitle: '砂漠重装型・肩ミサイル＆重火力',
     hpBase: 135,
-    speedMul: 0.92,
-    fireInterval: 0.18,
-    bulletDamage: 7,
+    speedMul: 0.94,
+    fireInterval: 0.2,
+    bulletDamage: 7.5,
+    bulletSpeed: 33,
+    spread: 0.07,
+    spriteScale: 1.06,
   },
   ace: {
     archetype: 'ace',
     name: 'RED SHOULDER ACE',
-    subtitle: 'エースカスタム・ターンピック回避＆全武装搭載',
+    subtitle: 'エースカスタム・ガトリング＆ターンピック回避',
     hpBase: 145,
     speedMul: 1.24,
-    fireInterval: 0.17,
-    bulletDamage: 7.5,
+    fireInterval: 0.14,
+    bulletDamage: 6.5,
+    bulletSpeed: 36,
+    spread: 0.065,
+    spriteScale: 1.08,
+  },
+  boss: {
+    archetype: 'boss',
+    name: 'BOSS AT-810',
+    subtitle: '重機関砲＆全武装搭載・決戦仕様ボス',
+    hpBase: 195,
+    speedMul: 1.18,
+    fireInterval: 0.125,
+    bulletDamage: 7,
+    bulletSpeed: 37,
+    spread: 0.07,
+    spriteScale: 1.16,
   },
 };
 
 export function getEnemyProfile(round: number): EnemyProfile {
-  const order: EnemyArchetype[] = ['standard', 'striker', 'heavy', 'ace'];
+  const order: EnemyArchetype[] = ['standard', 'sniper', 'heavy', 'ace', 'boss'];
   const arch = order[(round - 1) % order.length];
   const base = PROFILES[arch];
   const loopTier = Math.floor((round - 1) / order.length);
@@ -61,15 +85,15 @@ export function getEnemyProfile(round: number): EnemyProfile {
   return {
     ...base,
     name: loopTier > 0 ? `${base.name} Mk.${loopTier + 1}` : base.name,
-    hpBase: Math.round(base.hpBase + loopTier * 25),
+    hpBase: Math.round(base.hpBase + loopTier * 30),
     speedMul: Math.min(1.42, base.speedMul + loopTier * 0.06),
-    fireInterval: Math.max(0.13, base.fireInterval - loopTier * 0.015),
+    fireInterval: Math.max(0.1, base.fireInterval - loopTier * 0.012),
     bulletDamage: base.bulletDamage + loopTier * 1,
   };
 }
 
 /**
- * 敵ATのAI（アーキタイプ別に戦術変化）
+ * 敵ATのAI（5種のアーキタイプ別に戦術変化）
  */
 export class EnemyAI {
   private strafeDir = 1;
@@ -111,7 +135,7 @@ export class EnemyAI {
     const dist = toPlayer.length();
     const dirToPlayer = dist > 0.01 ? toPlayer.clone().divideScalar(dist) : new THREE.Vector3(0, 0, 1);
 
-    const turnRate = Math.min(1, dt * (6.0 * profile.speedMul));
+    const turnRate = Math.min(1, dt * (6.2 * profile.speedMul));
     enemy.facing.lerp(dirToPlayer, turnRate).normalize();
 
     const hasLOS = arena.hasLineOfSight(enemy.pos, player.pos);
@@ -126,11 +150,11 @@ export class EnemyAI {
 
     const side = new THREE.Vector3(-dirToPlayer.z * this.strafeDir, 0, dirToPlayer.x * this.strafeDir);
 
-    // エース機（ace）は被弾時や至近距離でターンピック回避を行う
+    // エース機（ace）＆ ボス（boss）は被弾時や至近距離でターンピック回避！
     if (
-      profile.archetype === 'ace' &&
+      (profile.archetype === 'ace' || profile.archetype === 'boss') &&
       enemy.turnPickCooldown <= 0 &&
-      (tookDamage || dist < 5.5)
+      (tookDamage || dist < 5.2)
     ) {
       this.strafeDir *= -1;
       out.wantsTurnPickDir = new THREE.Vector3(
@@ -138,21 +162,18 @@ export class EnemyAI {
         0,
         dirToPlayer.x * this.strafeDir
       )
-        .addScaledVector(dirToPlayer, dist < 5.5 ? -0.45 : 0.25)
+        .addScaledVector(dirToPlayer, dist < 5.2 ? -0.45 : 0.25)
         .normalize();
       return out;
     }
 
     this.modeTimer -= dt;
-    if (enemy.reloadTimer > 0 && this.mode !== 'cover' && profile.archetype !== 'striker') {
+    if (enemy.reloadTimer > 0 && this.mode !== 'cover') {
       this.mode = 'cover';
       this.modeTimer = 1.35;
       this.coverTarget = this.findCoverSpot(enemy.pos, player.pos, arena);
     } else if (this.modeTimer <= 0) {
-      if (profile.archetype === 'striker') {
-        this.mode = 'engage';
-        this.modeTimer = 1.8;
-      } else if (hasLOS && dist < 15 && Math.random() < 0.6) {
+      if (hasLOS && dist < 16 && Math.random() < 0.6) {
         this.mode = 'flank';
         this.modeTimer = 1.8 + Math.random() * 1.4;
       } else if (!hasLOS) {
@@ -180,11 +201,20 @@ export class EnemyAI {
       } else {
         out.isWalking = true;
       }
-    } else if (profile.archetype === 'striker') {
-      // 近接格闘型：高速ローラーダッシュで斜めから詰め寄る
-      moveDir.addScaledVector(dirToPlayer, dist > 3.2 ? 0.95 : 0.2);
-      moveDir.addScaledVector(side, 0.55);
-      out.isDashing = true;
+    } else if (profile.archetype === 'sniper') {
+      // スナイパー：遠距離を維持して狙撃。近づかれたら後退ダッシュ
+      if (!hasLOS) {
+        moveDir.addScaledVector(side, 0.9);
+        moveDir.addScaledVector(dirToPlayer, 0.35);
+        out.isDashing = true;
+      } else if (dist < 13.0) {
+        moveDir.addScaledVector(dirToPlayer, -0.88);
+        moveDir.addScaledVector(side, 0.65);
+        out.isDashing = true;
+      } else {
+        moveDir.addScaledVector(side, 0.75);
+        out.isWalking = true;
+      }
     } else if (profile.archetype === 'heavy') {
       // 重装砲撃型：中〜遠距離を保ちつつ制圧射撃
       if (!hasLOS) {
@@ -200,23 +230,26 @@ export class EnemyAI {
         out.isWalking = true;
       }
     } else {
-      // standard / ace：理想距離を保ちつつ側面へ回り込む
+      // standard / ace / boss：高速ローラーで側面へ回り込みつつ制圧
       if (!hasLOS) {
-        moveDir.addScaledVector(dirToPlayer, 0.72);
+        moveDir.addScaledVector(dirToPlayer, 0.75);
         moveDir.addScaledVector(side, 0.85);
         out.isDashing = true;
       } else if (dist > 13.5) {
-        moveDir.addScaledVector(dirToPlayer, 0.8);
+        moveDir.addScaledVector(dirToPlayer, 0.82);
         moveDir.addScaledVector(side, 0.6);
         out.isDashing = true;
-      } else if (dist < 6.2) {
+      } else if (dist < 6.0 && profile.archetype !== 'boss') {
         moveDir.addScaledVector(dirToPlayer, -0.75);
         moveDir.addScaledVector(side, 0.85);
         out.isDashing = true;
       } else {
         moveDir.addScaledVector(side, 1.0);
-        moveDir.addScaledVector(dirToPlayer, dist > 10 ? 0.2 : -0.2);
-        out.isDashing = this.mode === 'flank' || profile.archetype === 'ace';
+        moveDir.addScaledVector(dirToPlayer, dist > 9.5 ? 0.28 : -0.15);
+        out.isDashing =
+          this.mode === 'flank' ||
+          profile.archetype === 'ace' ||
+          profile.archetype === 'boss';
         out.isWalking = !out.isDashing;
       }
     }
@@ -235,25 +268,28 @@ export class EnemyAI {
     const targetSpd = out.isDashing ? dashSpeed : out.isWalking ? walkSpeed : 0;
     out.desiredVel.copy(moveDir).multiplyScalar(targetSpd);
 
-    // 射撃判定
-    if (hasLOS && dist < 21.5 && enemy.reloadTimer <= 0) {
+    // 射撃判定（スナイパーは長射程28）
+    const maxRange = profile.archetype === 'sniper' ? 28 : 22;
+    if (hasLOS && dist < maxRange && enemy.reloadTimer <= 0) {
       out.wantsFire = true;
     }
 
-    // 近接格闘型 & エース機は至近距離でアームパンチ！
+    // エース＆ボスは至近距離でアームパンチ！
     if (
-      (profile.archetype === 'striker' || profile.archetype === 'ace') &&
-      dist <= 4.1 &&
+      (profile.archetype === 'ace' || profile.archetype === 'boss') &&
+      dist <= 4.3 &&
       enemy.armPunchCooldown <= 0
     ) {
       out.wantsArmPunch = true;
     }
 
-    // 重装型 & エース機は中距離以上で肩ミサイル！
+    // 重装型・エース・ボスは肩ミサイル！
     if (
-      (profile.archetype === 'heavy' || profile.archetype === 'ace') &&
+      (profile.archetype === 'heavy' ||
+        profile.archetype === 'ace' ||
+        profile.archetype === 'boss') &&
       dist >= 7.5 &&
-      dist <= 22 &&
+      dist <= 23 &&
       enemy.missileCooldown <= 0
     ) {
       out.wantsMissile = true;

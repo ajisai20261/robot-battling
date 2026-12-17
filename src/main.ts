@@ -38,6 +38,8 @@ const overlayScreenEl = document.getElementById('overlay-screen')!;
 const overlayKickerEl = document.getElementById('overlay-kicker')!;
 const overlayTitleEl = document.getElementById('overlay-title')!;
 const overlayDescEl = document.getElementById('overlay-desc')!;
+const titleControlsEl = document.getElementById('title-controls')!;
+const playHintEl = document.getElementById('play-hint')!;
 const btnPrimaryEl = document.getElementById('btn-primary') as HTMLButtonElement;
 
 const helpModalEl = document.getElementById('help-modal')!;
@@ -47,6 +49,21 @@ const btnHelpCloseEl = document.getElementById('btn-help-close') as HTMLButtonEl
 const btnHelpOkEl = document.getElementById('btn-help-ok') as HTMLButtonElement;
 
 let currentPhase: GamePhase = 'title';
+let hintTimer: number | null = null;
+
+const showBriefHint = () => {
+  if (hintTimer !== null) {
+    window.clearTimeout(hintTimer);
+    hintTimer = null;
+  }
+  playHintEl.classList.remove('hidden', 'fade-out');
+  hintTimer = window.setTimeout(() => {
+    playHintEl.classList.add('fade-out');
+    hintTimer = window.setTimeout(() => {
+      playHintEl.classList.add('hidden');
+    }, 650);
+  }, 4500);
+};
 
 const game = new BattlingGame(container, {
   onStateChange: (phase, round, profile: EnemyProfile, reason) => {
@@ -55,18 +72,24 @@ const game = new BattlingGame(container, {
 
     if (phase === 'playing') {
       overlayScreenEl.classList.add('hidden');
+      if (round === 1) {
+        showBriefHint();
+      } else {
+        playHintEl.classList.add('hidden');
+      }
       return;
     }
 
+    playHintEl.classList.add('hidden');
     overlayScreenEl.classList.remove('hidden');
     overlayTitleEl.classList.remove('victory', 'defeat');
+    titleControlsEl.classList.toggle('hidden', phase !== 'title');
 
     if (phase === 'title') {
       overlayKickerEl.textContent = '2.5D ONE-HAND ACTION';
       overlayTitleEl.textContent = 'AT BATTLING';
       overlayDescEl.innerHTML =
-        `ROUND 01: <strong>${profile.name}</strong><br/>` +
-        'ドラッグで歩行／ローラーダッシュ、フリックでターンピック回避。<br/>赤いドラム缶の誘爆と側面 <strong>CRITICAL (1.5x)</strong> を狙え！';
+        `全5ラウンド制 // 側面・背面ヒットで <strong>CRITICAL (1.5x)</strong>！<br/>赤いドラム缶は撃つと誘爆！`;
       btnPrimaryEl.textContent = 'START BATTLE';
     } else if (phase === 'victory') {
       overlayKickerEl.textContent = `ROUND ${String(round).padStart(2, '0')} CLEAR // ${reason ?? ''}`;

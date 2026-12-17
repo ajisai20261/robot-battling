@@ -7,8 +7,8 @@
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
     <title>AT BATTLING // 2.5D One-Hand Action</title>
-    <script type="module" crossorigin src="./assets/index-Do_3UsXC.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-BGlKfGHp.css">
+    <script type="module" crossorigin src="./assets/index-BLmEejVE.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-BH4JnEMJ.css">
   </head>
   <body>
     <div id="app">
@@ -24,6 +24,10 @@
             <div class="lock-corner bl"></div>
             <div class="lock-corner br"></div>
             <span id="lock-tag" class="lock-tag">LOCK</span>
+          </div>
+          <div id="offscreen-indicator" class="offscreen-indicator hidden">
+            <div id="offscreen-arrow" class="offscreen-arrow"></div>
+            <span id="offscreen-dist" class="offscreen-dist">15m</span>
           </div>
           <div id="popup-layer"></div>
         </div>
@@ -46,11 +50,14 @@
             <div class="timer-box">
               <span id="timer-val">60.0</span>
             </div>
-            <button id="btn-help" class="help-btn" type="button" aria-label="操作ガイド">?</button>
+            <div class="top-actions">
+              <button id="btn-mute" class="help-btn" type="button" aria-label="サウンド切替">🔊</button>
+              <button id="btn-help" class="help-btn" type="button" aria-label="操作ガイド">?</button>
+            </div>
           </div>
           <div class="enemy-hp-wrap">
             <div class="bar-header">
-              <span class="tag enemy-tag">ENEMY AT</span>
+              <span id="enemy-name" class="tag enemy-tag">STANDARD AT</span>
               <span id="enemy-hp-text" class="hp-num">100 / 100</span>
             </div>
             <div class="hp-track">
@@ -149,8 +156,8 @@
                 <span>至近距離で「アームパンチ」、遠距離で「肩ミサイル（CT 8秒）」。</span>
               </li>
               <li>
-                <strong>側面・背面ヒット：CRITICAL 1.5倍</strong><br />
-                <span>敵の正面を避け、回り込んで叩き込め！</span>
+                <strong>爆発ドラム缶＆側面CRITICAL</strong><br />
+                <span>赤いドラム缶は撃つと大爆発！敵の側面・背面ヒットで1.5倍ダメージ。</span>
               </li>
             </ul>
             <button id="btn-help-ok" class="primary-btn small" type="button">閉じる</button>

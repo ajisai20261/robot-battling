@@ -77,6 +77,30 @@ export class OneHandInput {
     if (target && target.closest('button, .modal-card, .result-card')) {
       return;
     }
+
+    // マウス右クリックで即ターンピック回避
+    if (e.pointerType === 'mouse' && e.button === 2) {
+      e.preventDefault();
+      if (this.state.active && (this.state.screenDirX !== 0 || this.state.screenDirY !== 0)) {
+        // 移動ドラッグ中なら現在の進行方向へ回避
+        this.callbacks.onFlick(this.state.screenDirX, this.state.screenDirY);
+      } else {
+        // 停止中なら画面中心（自機付近）からクリック位置の方向へ回避
+        const pos = this.getLocalPos(e);
+        const cx = this.el.clientWidth * 0.5;
+        const cy = this.el.clientHeight * 0.62;
+        const dx = pos.x - cx;
+        const dy = pos.y - cy;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 4) {
+          this.callbacks.onFlick(dx / dist, dy / dist);
+        } else {
+          this.callbacks.onFlick(1, 0);
+        }
+      }
+      return;
+    }
+
     if (this.pointerId !== null) return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
 

@@ -24,7 +24,7 @@ export class ATUnit {
   public ammo = 20;
   public readonly maxAmmo = 20;
   public reloadTimer = 0;
-  public readonly reloadDuration = 1.5;
+  public readonly reloadDuration: number;
   public fireCooldown = 0;
 
   // スキル・状態タイマー
@@ -54,6 +54,7 @@ export class ATUnit {
     this.sprites = sprites;
     this.maxHp = maxHp;
     this.hp = maxHp;
+    this.reloadDuration = isPlayer ? 2.8 : 3.2;
     this.baseColor = new THREE.Color(isPlayer ? 0xffffff : 0xf4e4dc);
 
     // 2Dスプライト（PlaneGeometry + ビルボード同期）

@@ -28,7 +28,7 @@ export interface HUDData {
   missileRatio: number;
   armPunchReady: boolean;
   hasLOS: boolean;
-  lockScreenPos: { x: number; y: number; visible: boolean; inRangePunch: boolean };
+  lockScreenPos: { x: number; y: number; visible: boolean; inRangePunch: boolean; enemyReloading: boolean };
   offscreenIndicator: {
     visible: boolean;
     x: number;
@@ -85,7 +85,7 @@ export class BattlingGame {
   private shakeIntensity = 0;
 
   // コンバット定数
-  private readonly armPunchRange = 4.6;
+  private readonly armPunchRange = 5.6;
   private readonly popups: DamagePopup[] = [];
 
   private lastTime = 0;
@@ -235,10 +235,10 @@ export class BattlingGame {
     this.enemy.setVisualScale(this.currentProfile.spriteScale);
     this.enemyAI.reset(this.currentProfile.hpBase);
 
-    this.player.reset(0, 18.5, -1, 100);
+    this.player.reset(0, 18.5, -1, 125);
     this.enemy.reset(0, -18.5, 1, this.currentProfile.hpBase);
-    // 敵ミサイルは開幕3秒後に初回発射可能に
-    this.enemy.missileCooldown = 3.2;
+    // 敵ミサイルは開幕4.5秒後に初回発射可能に
+    this.enemy.missileCooldown = 4.5;
 
     this.timeLeft = 60;
     this.endDelayTimer = 0;
@@ -296,18 +296,18 @@ export class BattlingGame {
     const dirToEnemy = dist > 0.01 ? toEnemy.clone().divideScalar(dist) : this.player.facing.clone();
 
     if (dist <= this.armPunchRange) {
-      this.executeArmPunch(this.player, this.enemy, dirToEnemy, 34);
+      this.executeArmPunch(this.player, this.enemy, dirToEnemy, 42);
     } else if (this.player.missileCooldown <= 0) {
-      this.executeMissile(this.player, dirToEnemy, 32);
+      this.executeMissile(this.player, dirToEnemy, 34);
     }
   }
 
   private executeArmPunch(attacker: ATUnit, target: ATUnit, dir: THREE.Vector3, baseDmg: number): void {
     if (attacker.armPunchCooldown > 0) return;
-    attacker.armPunchCooldown = attacker.isPlayer ? 0.9 : 1.5;
-    attacker.armPunchLungeTimer = 0.14;
+    attacker.armPunchCooldown = attacker.isPlayer ? 0.9 : 2.1;
+    attacker.armPunchLungeTimer = 0.16;
     attacker.facing.copy(dir);
-    attacker.vel.copy(dir).multiplyScalar(15);
+    attacker.vel.copy(dir).multiplyScalar(attacker.isPlayer ? 18.5 : 14);
 
     this.effects.spawnArmPunchEffect(attacker.pos, dir);
     this.sound.playArmPunch();
@@ -316,7 +316,15 @@ export class BattlingGame {
     const isCrit = !target.isPlayer && this.isFlankOrBackHit(target, attacker.pos);
     const dmg = Math.round(baseDmg * (isCrit ? 1.5 : 1));
     this.applyDamage(target, dmg, isCrit, 'ARM PUNCH!');
-    target.vel.addScaledVector(dir, 16);
+    target.vel.addScaledVector(dir, 17);
+
+    // プレイヤーのアームパンチ命中時ボーナス：マシンガン即座にフルリロード！
+    if (attacker.isPlayer && (attacker.ammo < attacker.maxAmmo || attacker.reloadTimer > 0)) {
+      attacker.ammo = attacker.maxAmmo;
+      attacker.reloadTimer = 0;
+      this.sound.playReloadDone();
+      this.spawnPopup('INSTANT RELOAD!', attacker.pos, false, '#90e084');
+    }
 
     // 近くにあるドラム缶も吹き飛ばして誘爆させる
     const punchPoint = attacker.pos.clone().addScaledVector(dir, 1.8);
@@ -328,10 +336,10 @@ export class BattlingGame {
   }
 
   private executeMissile(attacker: ATUnit, dir: THREE.Vector3, damage: number): void {
-    attacker.missileCooldown = attacker.isPlayer ? attacker.missileMaxCooldown : 6.8;
+    attacker.missileCooldown = attacker.isPlayer ? attacker.missileMaxCooldown : 8.5;
     attacker.facing.copy(dir);
     const origin = new THREE.Vector3(attacker.pos.x, 1.85, attacker.pos.z);
-    this.effects.spawnMissile(attacker.isPlayer ? 'player' : 'enemy', origin, dir, damage, attacker.isPlayer ? 16.5 : 13.8);
+    this.effects.spawnMissile(attacker.isPlayer ? 'player' : 'enemy', origin, dir, damage, attacker.isPlayer ? 17.0 : 12.2);
     this.effects.spawnMuzzleFlash(origin);
     this.sound.playMissileLaunch();
     if (attacker.isPlayer) {
@@ -518,9 +526,9 @@ export class BattlingGame {
       const toP = new THREE.Vector3().subVectors(this.player.pos, this.enemy.pos).setY(0);
       const dirToP = toP.lengthSq() > 1e-4 ? toP.normalize() : this.enemy.facing.clone();
       if (aiOut.wantsArmPunch) {
-        this.executeArmPunch(this.enemy, this.player, dirToP, 24);
+        this.executeArmPunch(this.enemy, this.player, dirToP, 16);
       } else if (aiOut.wantsMissile) {
-        this.executeMissile(this.enemy, dirToP, 22);
+        this.executeMissile(this.enemy, dirToP, 16);
       }
     }
 
@@ -721,6 +729,9 @@ export class BattlingGame {
     shooter.ammo -= 1;
     if (shooter.ammo <= 0) {
       shooter.reloadTimer = shooter.reloadDuration;
+      if (!shooter.isPlayer) {
+        this.spawnPopup('RELOAD!', shooter.pos, false, '#ffd166');
+      }
     }
   }
 
@@ -961,6 +972,7 @@ export class BattlingGame {
         y: enemyScreen.y,
         visible: this.phase === 'playing' && this.enemy.alive && !isOffscreen,
         inRangePunch: dist <= this.armPunchRange,
+        enemyReloading: this.enemy.reloadTimer > 0,
       },
       offscreenIndicator: {
         visible: isOffscreen,

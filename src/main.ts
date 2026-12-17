@@ -161,12 +161,17 @@ const game = new BattlingGame(container, {
       lockMarkerEl.classList.remove('hidden');
       lockMarkerEl.style.left = `${hud.lockScreenPos.x}px`;
       lockMarkerEl.style.top = `${hud.lockScreenPos.y}px`;
-      lockMarkerEl.classList.toggle('punch-range', hud.lockScreenPos.inRangePunch);
+      lockMarkerEl.classList.toggle(
+        'punch-range',
+        hud.lockScreenPos.inRangePunch || hud.lockScreenPos.enemyReloading
+      );
       lockTagEl.textContent = hud.lockScreenPos.inRangePunch
-        ? 'PUNCH RANGE'
-        : hud.hasLOS
-          ? 'LOCK ON'
-          : 'COVERED';
+        ? 'PUNCH RANGE!'
+        : hud.lockScreenPos.enemyReloading
+          ? 'ENEMY RELOAD!'
+          : hud.hasLOS
+            ? 'LOCK ON'
+            : 'COVERED';
     } else {
       lockMarkerEl.classList.add('hidden');
     }

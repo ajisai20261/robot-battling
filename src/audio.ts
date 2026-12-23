@@ -344,4 +344,92 @@ export class SoundEngine {
     sub.start(now);
     sub.stop(now + dur * 0.8);
   }
+
+  /** プロローグ：タイプライターの微細なクリック音 */
+  public playTypeTick(): void {
+    if (this.muted || !this.ctx) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(680 + Math.random() * 140, now);
+    g.gain.setValueAtTime(0.025, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.022);
+    osc.connect(g);
+    g.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.025);
+  }
+
+  /** プロローグ：不穏なSF低音ドローン（約3.5秒） */
+  public playPrologueDrone(): void {
+    if (this.muted || !this.ctx) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const g = ctx.createGain();
+
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(55, now);
+    osc2.type = 'triangle';
+    osc2.frequency.setValueAtTime(55.6, now);
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(190, now);
+
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.11, now + 0.8);
+    g.gain.setValueAtTime(0.1, now + 2.6);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 3.8);
+
+    osc.connect(filter);
+    osc2.connect(filter);
+    filter.connect(g);
+    g.connect(ctx.destination);
+    osc.start(now);
+    osc2.start(now);
+    osc.stop(now + 3.9);
+    osc2.stop(now + 3.9);
+  }
+
+  /** プロローグ：カプセル遭遇時の重低音「ドクン…！」 */
+  public playPrologueStinger(): void {
+    if (this.muted || !this.ctx) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+
+    const pulse = (offset: number, freq: number, gainPeak: number, dur: number) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + offset);
+      osc.frequency.exponentialRampToValueAtTime(28, now + offset + dur);
+      g.gain.setValueAtTime(gainPeak, now + offset);
+      g.gain.exponentialRampToValueAtTime(0.001, now + offset + dur);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(now + offset);
+      osc.stop(now + offset + dur + 0.05);
+    };
+
+    pulse(0, 92, 0.36, 0.45);
+    pulse(0.28, 72, 0.28, 0.65);
+
+    // 不穏な高音シンセの余韻
+    const eerie = ctx.createOscillator();
+    const eg = ctx.createGain();
+    eerie.type = 'sine';
+    eerie.frequency.setValueAtTime(466.16, now + 0.05);
+    eerie.frequency.linearRampToValueAtTime(440, now + 1.8);
+    eg.gain.setValueAtTime(0.001, now);
+    eg.gain.linearRampToValueAtTime(0.055, now + 0.25);
+    eg.gain.exponentialRampToValueAtTime(0.001, now + 2.0);
+    eerie.connect(eg);
+    eg.connect(ctx.destination);
+    eerie.start(now);
+    eerie.stop(now + 2.1);
+  }
 }

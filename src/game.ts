@@ -169,6 +169,10 @@ export class BattlingGame {
     this.loop(this.lastTime);
   }
 
+  public getSoundEngine(): SoundEngine {
+    return this.sound;
+  }
+
   public toggleMute(): boolean {
     this.sound.unlock();
     const next = !this.sound.isMuted();

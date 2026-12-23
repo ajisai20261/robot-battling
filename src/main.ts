@@ -1,5 +1,6 @@
 import './style.css';
 import { BattlingGame, HUDData } from './game';
+import { ProloguePlayer } from './prologue';
 import { EnemyProfile, GamePhase } from './types';
 
 const container = document.getElementById('canvas-container')!;
@@ -41,6 +42,13 @@ const overlayDescEl = document.getElementById('overlay-desc')!;
 const titleControlsEl = document.getElementById('title-controls')!;
 const playHintEl = document.getElementById('play-hint')!;
 const btnPrimaryEl = document.getElementById('btn-primary') as HTMLButtonElement;
+const btnPrologueEl = document.getElementById('btn-prologue') as HTMLButtonElement;
+
+const prologueOverlayEl = document.getElementById('prologue-overlay')!;
+const prologueCanvasEl = document.getElementById('prologue-canvas') as HTMLCanvasElement;
+const prologueTextEl = document.getElementById('prologue-text')!;
+const prologuePromptEl = document.getElementById('prologue-prompt')!;
+const btnPrologueSkipEl = document.getElementById('btn-prologue-skip') as HTMLButtonElement;
 
 const helpModalEl = document.getElementById('help-modal')!;
 const btnMuteEl = document.getElementById('btn-mute') as HTMLButtonElement;
@@ -84,6 +92,7 @@ const game = new BattlingGame(container, {
     overlayScreenEl.classList.remove('hidden');
     overlayTitleEl.classList.remove('victory', 'defeat');
     titleControlsEl.classList.toggle('hidden', phase !== 'title');
+    btnPrologueEl.classList.toggle('hidden', phase !== 'title');
 
     if (phase === 'title') {
       overlayKickerEl.textContent = '2.5D ONE-HAND ACTION';
@@ -219,14 +228,50 @@ const game = new BattlingGame(container, {
   },
 });
 
+const prologue = new ProloguePlayer(
+  prologueOverlayEl,
+  prologueCanvasEl,
+  prologueTextEl,
+  prologuePromptEl,
+  game.getSoundEngine()
+);
+
+let prologueSeen = false;
+
 btnPrimaryEl.addEventListener('click', () => {
   if (currentPhase === 'title') {
-    game.startNewGame();
+    if (!prologueSeen) {
+      prologueSeen = true;
+      overlayScreenEl.classList.add('hidden');
+      prologue.start(() => {
+        game.startNewGame();
+      });
+    } else {
+      game.startNewGame();
+    }
   } else if (currentPhase === 'victory') {
     game.nextBattle();
   } else if (currentPhase === 'defeat') {
     game.retryBattle();
   }
+});
+
+btnPrologueEl.addEventListener('click', () => {
+  prologueSeen = true;
+  overlayScreenEl.classList.add('hidden');
+  prologue.start(() => {
+    overlayScreenEl.classList.remove('hidden');
+  });
+});
+
+prologueOverlayEl.addEventListener('click', (e) => {
+  if ((e.target as HTMLElement).closest('#btn-prologue-skip')) return;
+  prologue.advanceOrFinish();
+});
+
+btnPrologueSkipEl.addEventListener('click', (e) => {
+  e.stopPropagation();
+  prologue.skip();
 });
 
 btnMuteEl.addEventListener('click', () => {

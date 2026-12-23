@@ -132,6 +132,17 @@
               <div class="ctrl-note">※ PCマウス・スマホ両対応 ／ 射線が通ると自動連射</div>
             </div>
             <button id="btn-primary" class="primary-btn" type="button">START BATTLE</button>
+            <button id="btn-prologue" class="secondary-btn" type="button">PROLOGUE を観る</button>
+          </div>
+        </div>
+
+        <!-- プロローグ演出オーバーレイ -->
+        <div id="prologue-overlay" class="prologue-overlay hidden">
+          <canvas id="prologue-canvas"></canvas>
+          <button id="btn-prologue-skip" class="skip-btn" type="button">SKIP &gt;&gt;</button>
+          <div class="prologue-caption-box">
+            <p id="prologue-text" class="prologue-text"></p>
+            <div id="prologue-prompt" class="prologue-prompt">TAP / CLICK TO NEXT</div>
           </div>
         </div>
 

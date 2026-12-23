@@ -642,6 +642,95 @@ body {
   transform: scale(0.97);
 }
 
+.secondary-btn {
+  width: 100%;
+  margin-top: 8px;
+  padding: 9px 14px;
+  border: 1px solid rgba(180, 165, 130, 0.45);
+  border-radius: 5px;
+  background: rgba(20, 22, 19, 0.78);
+  color: var(--text-dim);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+
+.secondary-btn:active {
+  transform: scale(0.97);
+}
+
+/* プロローグ演出オーバーレイ */
+.prologue-overlay {
+  position: absolute;
+  inset: 0;
+  background: #060708;
+  z-index: 30;
+  cursor: pointer;
+}
+
+#prologue-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.skip-btn {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  padding: 6px 12px;
+  border-radius: 4px;
+  border: 1px solid rgba(244, 185, 66, 0.55);
+  background: rgba(14, 15, 13, 0.8);
+  color: var(--accent-amber);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  z-index: 32;
+}
+
+.prologue-caption-box {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 22px;
+  background: rgba(8, 10, 11, 0.86);
+  border: 1px solid rgba(140, 190, 195, 0.35);
+  border-left: 3px solid var(--accent-amber);
+  border-radius: 4px;
+  padding: 14px 14px 10px;
+  pointer-events: none;
+  z-index: 31;
+}
+
+.prologue-text {
+  min-height: 54px;
+  font-size: 14px;
+  line-height: 1.65;
+  color: #f3f1ea;
+  white-space: pre-line;
+  letter-spacing: 0.04em;
+  text-shadow: 0 1px 4px #000;
+}
+
+.prologue-prompt {
+  margin-top: 8px;
+  text-align: right;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: var(--accent-amber);
+  opacity: 0.85;
+  animation: blinkPrompt 1.3s ease-in-out infinite;
+}
+
+@keyframes blinkPrompt {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
+}
+
 .modal-card {
   text-align: left;
   padding: 16px;

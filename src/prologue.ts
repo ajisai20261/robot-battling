@@ -29,7 +29,7 @@ const STEPS: PrologueStep[] = [
   {
     scene: 'corridor',
     text: '私は見た。',
-    duration: 2.4,
+    duration: 2.8,
   },
   {
     scene: 'capsule',
@@ -148,7 +148,10 @@ export class ProloguePlayer {
     this.shownChars = 0;
     this.textEl.textContent = '';
     const step = STEPS[this.stepIndex];
-    if (step.scene === 'capsule') {
+    if (step.scene === 'corridor') {
+      this.sound.playDoorOpen();
+      this.promptEl.textContent = 'TAP / CLICK TO NEXT';
+    } else if (step.scene === 'capsule') {
       this.sound.playPrologueStinger();
       this.promptEl.textContent = 'TAP / CLICK TO START BATTLE';
     } else {
@@ -224,80 +227,393 @@ export class ProloguePlayer {
   }
 
   private drawSpaceScene(ctx: CanvasRenderingContext2D, w: number, h: number, t: number): void {
+    // 深い宇宙空間＋かすかな星雲グラデーション
+    const bg = ctx.createLinearGradient(0, 0, w, h * 0.85);
+    bg.addColorStop(0, '#04060b');
+    bg.addColorStop(0.5, '#0b101b');
+    bg.addColorStop(1, '#150d0c');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+
+    const nebula = ctx.createRadialGradient(w * 0.25, h * 0.22, 10, w * 0.35, h * 0.32, w * 0.85);
+    nebula.addColorStop(0, 'rgba(65, 92, 130, 0.22)');
+    nebula.addColorStop(0.55, 'rgba(120, 52, 34, 0.12)');
+    nebula.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = nebula;
+    ctx.fillRect(0, 0, w, h);
+
     // 星空
     for (const s of this.stars) {
-      const twinkle = 0.7 + 0.3 * Math.sin(t * 2.5 + s.x * 20);
-      ctx.fillStyle = `rgba(220, 232, 245, ${s.alpha * twinkle})`;
+      const twinkle = 0.65 + 0.35 * Math.sin(t * 2.8 + s.x * 24);
+      ctx.fillStyle = `rgba(225, 236, 255, ${s.alpha * twinkle})`;
       ctx.beginPath();
-      ctx.arc(s.x * w, s.y * h * 0.78, s.r, 0, Math.PI * 2);
+      ctx.arc(s.x * w, s.y * h * 0.8, s.r, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // 小惑星「インム」の無骨な軍事要塞シルエット
-    const cx = w * 0.52;
-    const cy = h * 0.36;
-    const scale = 1 + t * 0.025;
+    // 遠景の襲撃艦隊シルエット（左奥）
+    ctx.save();
+    ctx.fillStyle = '#1b222b';
+    const ships: Array<[number, number, number]> = [
+      [w * 0.16, h * 0.22, 1.0],
+      [w * 0.24, h * 0.17, 0.7],
+      [w * 0.11, h * 0.28, 0.65],
+    ];
+    for (const [sx, sy, sc] of ships) {
+      ctx.save();
+      ctx.translate(sx + t * 4 * sc, sy + t * 1.5 * sc);
+      ctx.scale(sc, sc);
+      ctx.beginPath();
+      ctx.moveTo(-18, -3);
+      ctx.lineTo(14, -5);
+      ctx.lineTo(22, 0);
+      ctx.lineTo(14, 5);
+      ctx.lineTo(-18, 4);
+      ctx.closePath();
+      ctx.fill();
+      // エンジン光
+      ctx.fillStyle = '#6ecbff';
+      ctx.fillRect(-20, -2, 3, 4);
+      ctx.fillStyle = '#1b222b';
+      ctx.restore();
+    }
+    ctx.restore();
+
+    // 小惑星軍事要塞「インム」（立体陰影＋装甲ドーム＋アンテナ塔＋誘導灯）
+    const cx = w * 0.56;
+    const cy = h * 0.4;
+    const scale = 1 + t * 0.035;
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(scale, scale);
 
-    ctx.fillStyle = '#242322';
+    // 岩体のベースパス
+    const rockPath = () => {
+      ctx.beginPath();
+      ctx.moveTo(-98, -16);
+      ctx.lineTo(-76, -56);
+      ctx.lineTo(-32, -74);
+      ctx.lineTo(26, -68);
+      ctx.lineTo(74, -40);
+      ctx.lineTo(96, 4);
+      ctx.lineTo(82, 46);
+      ctx.lineTo(36, 70);
+      ctx.lineTo(-24, 72);
+      ctx.lineTo(-74, 50);
+      ctx.lineTo(-102, 18);
+      ctx.closePath();
+    };
+
+    // 岩肌の立体グラデーション（左上から光、右下へ深い影）
+    rockPath();
+    const rockGrad = ctx.createLinearGradient(-95, -75, 85, 70);
+    rockGrad.addColorStop(0, '#5a534c');
+    rockGrad.addColorStop(0.42, '#35312d');
+    rockGrad.addColorStop(1, '#141312');
+    ctx.fillStyle = rockGrad;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(180, 165, 145, 0.25)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // クレーター＆岩の亀裂ディテール
+    ctx.save();
+    rockPath();
+    ctx.clip();
+    const craters: Array<[number, number, number]> = [
+      [-46, -24, 22],
+      [-18, 32, 26],
+      [42, 24, 18],
+      [-64, 18, 13],
+      [18, -36, 15],
+    ];
+    for (const [rx, ry, rr] of craters) {
+      ctx.fillStyle = 'rgba(12, 11, 10, 0.55)';
+      ctx.beginPath();
+      ctx.arc(rx, ry, rr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(145, 132, 118, 0.22)';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(rx - 2, ry - 2, rr * 0.92, Math.PI * 0.85, Math.PI * 1.65);
+      ctx.stroke();
+    }
+
+    // 岩盤に埋め込まれた鋼鉄の軍事要塞ブロック＆ハッチ
+    ctx.fillStyle = '#2d3338';
+    ctx.fillRect(-26, -34, 62, 34);
+    ctx.strokeStyle = '#5f6b73';
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(-26, -34, 62, 34);
+
+    // 要塞の装甲ドーム
+    ctx.fillStyle = '#3b434a';
     ctx.beginPath();
-    ctx.moveTo(-78, -22);
-    ctx.lineTo(-42, -62);
-    ctx.lineTo(24, -56);
-    ctx.lineTo(74, -18);
-    ctx.lineTo(66, 38);
-    ctx.lineTo(14, 58);
-    ctx.lineTo(-54, 46);
-    ctx.lineTo(-82, 12);
+    ctx.arc(6, -34, 22, Math.PI, 0);
     ctx.closePath();
     ctx.fill();
+    ctx.stroke();
 
-    // 要塞のクレーター＆人工構造物の影
-    ctx.fillStyle = '#151514';
+    // 発進ドックの暗い開口部＆誘導灯
+    ctx.fillStyle = '#090b0d';
+    ctx.fillRect(-16, -22, 34, 14);
+    const beacon = 0.4 + 0.6 * Math.abs(Math.sin(t * 5));
+    ctx.fillStyle = `rgba(255, 196, 61, ${beacon})`;
+    ctx.fillRect(-14, -10, 4, 2);
+    ctx.fillRect(-4, -10, 4, 2);
+    ctx.fillRect(6, -10, 4, 2);
+    ctx.fillRect(14, -10, 4, 2);
+    ctx.restore();
+
+    // 通信アンテナ塔群
+    ctx.strokeStyle = '#7b8790';
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.arc(-22, -8, 22, 0, Math.PI * 2);
-    ctx.arc(28, 14, 15, 0, Math.PI * 2);
+    ctx.moveTo(-4, -56);
+    ctx.lineTo(-8, -86);
+    ctx.moveTo(14, -54);
+    ctx.lineTo(18, -78);
+    ctx.stroke();
+    ctx.fillStyle = `rgba(255, 58, 58, ${beacon})`;
+    ctx.beginPath();
+    ctx.arc(-8, -86, 2.5, 0, Math.PI * 2);
+    ctx.arc(18, -78, 2.2, 0, Math.PI * 2);
     ctx.fill();
 
-    // 基地の赤い閃光（砲撃・爆発の遠景）
-    const flash = Math.max(0, Math.sin(t * 6.5));
-    if (flash > 0.35) {
-      ctx.fillStyle = `rgba(255, 110, 48, ${(flash - 0.35) * 1.1})`;
+    // 襲撃戦の曳光弾＆爆発閃光
+    const tracers: Array<[number, number, number, number, number]> = [
+      [-120, -68, -24, -22, 0.0],
+      [-115, -36, 12, -8, 0.35],
+      [-105, -82, 26, -32, 0.7],
+      [62, -26, -82, -54, 0.5],
+    ];
+    for (const [x0, y0, x1, y1, ph] of tracers) {
+      const p = (t * 1.35 + ph) % 1;
+      const lx = x0 + (x1 - x0) * p;
+      const ly = y0 + (y1 - y0) * p;
+      const tx = x0 + (x1 - x0) * Math.max(0, p - 0.18);
+      const ty = y0 + (y1 - y0) * Math.max(0, p - 0.18);
+      ctx.strokeStyle = ph === 0.5 ? '#ff595e' : '#ffe066';
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(16, -20, 8 + flash * 10, 0, Math.PI * 2);
+      ctx.moveTo(tx, ty);
+      ctx.lineTo(lx, ly);
+      ctx.stroke();
+    }
+
+    // 地表での爆発フラッシュ（2箇所が交互に閃く）
+    const blast1 = Math.max(0, Math.sin(t * 5.2));
+    if (blast1 > 0.45) {
+      const r = 6 + (blast1 - 0.45) * 28;
+      const g = ctx.createRadialGradient(-22, -20, 1, -22, -20, r);
+      g.addColorStop(0, '#fff7cc');
+      g.addColorStop(0.4, 'rgba(255, 130, 38, 0.85)');
+      g.addColorStop(1, 'rgba(255, 60, 0, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(-22, -20, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const blast2 = Math.max(0, Math.sin(t * 4.1 + 2.1));
+    if (blast2 > 0.5) {
+      const r = 5 + (blast2 - 0.5) * 24;
+      const g = ctx.createRadialGradient(28, -28, 1, 28, -28, r);
+      g.addColorStop(0, '#fff3b0');
+      g.addColorStop(0.45, 'rgba(255, 100, 30, 0.8)');
+      g.addColorStop(1, 'rgba(255, 40, 0, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(28, -28, r, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // 基地ラベル
-    ctx.fillStyle = 'rgba(244, 185, 66, 0.75)';
-    ctx.font = 'bold 10px monospace';
-    ctx.fillText('ASTEROID BASE: INMU', -60, 78);
     ctx.restore();
+
+    // 軍事HUD風テロップ
+    ctx.fillStyle = 'rgba(244, 185, 66, 0.78)';
+    ctx.font = 'bold 10px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('SECTOR: MELKIA // ASTEROID BASE "INMU"', w * 0.5, h * 0.12);
+    ctx.textAlign = 'left';
   }
 
   private drawCorridorScene(ctx: CanvasRenderingContext2D, w: number, h: number, t: number): void {
-    // 暗室に点滅する赤い非常灯
-    const pulse = 0.35 + 0.65 * Math.abs(Math.sin(t * 3.8));
-    const redGlow = ctx.createRadialGradient(w * 0.5, h * 0.38, 10, w * 0.5, h * 0.38, w * 0.65);
-    redGlow.addColorStop(0, `rgba(185, 28, 28, ${0.42 * pulse})`);
-    redGlow.addColorStop(1, 'rgba(5, 6, 8, 0)');
-    ctx.fillStyle = redGlow;
+    // 1. 暗い鋼鉄通路の遠近フレーム
+    ctx.fillStyle = '#090b0d';
     ctx.fillRect(0, 0, w, h);
 
-    // 奥にぼんやりと浮かぶ培養カプセルのシルエット
-    const capW = w * 0.42;
-    const capH = h * 0.44;
-    const capX = (w - capW) * 0.5;
-    const capY = h * 0.17;
-    const reveal = Math.min(1, t / 1.8);
+    const doorW = w * 0.74;
+    const doorH = h * 0.56;
+    const doorX = (w - doorW) * 0.5;
+    const doorY = h * 0.14;
 
-    ctx.fillStyle = `rgba(38, 130, 145, ${0.22 * reveal})`;
-    ctx.fillRect(capX, capY, capW, capH);
-    ctx.strokeStyle = `rgba(110, 210, 225, ${0.45 * reveal})`;
+    // 通路の斜め遠近壁（左右・天井・床）
+    ctx.fillStyle = '#181a1c';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(doorX, doorY);
+    ctx.lineTo(doorX, doorY + doorH);
+    ctx.lineTo(0, h);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(w, 0);
+    ctx.lineTo(doorX + doorW, doorY);
+    ctx.lineTo(doorX + doorW, doorY + doorH);
+    ctx.lineTo(w, h);
+    ctx.closePath();
+    ctx.fill();
+
+    // 天井と床の暗いグラデーション
+    const floorGrad = ctx.createLinearGradient(0, doorY + doorH, 0, h);
+    floorGrad.addColorStop(0, '#14171a');
+    floorGrad.addColorStop(1, '#08090a');
+    ctx.fillStyle = floorGrad;
+    ctx.beginPath();
+    ctx.moveTo(doorX, doorY + doorH);
+    ctx.lineTo(doorX + doorW, doorY + doorH);
+    ctx.lineTo(w, h);
+    ctx.lineTo(0, h);
+    ctx.closePath();
+    ctx.fill();
+
+    // 壁の無骨なリブ線
+    ctx.strokeStyle = 'rgba(95, 105, 112, 0.25)';
     ctx.lineWidth = 2;
-    ctx.strokeRect(capX, capY, capW, capH);
+    for (let i = 1; i <= 3; i++) {
+      const f = i / 4;
+      const lx = doorX * f;
+      const rx = w - doorX * f;
+      ctx.beginPath();
+      ctx.moveTo(lx, doorY * f);
+      ctx.lineTo(lx, h - (h - (doorY + doorH)) * f);
+      ctx.moveTo(rx, doorY * f);
+      ctx.lineTo(rx, h - (h - (doorY + doorH)) * f);
+      ctx.stroke();
+    }
+
+    // 2. 扉の奥：0.35秒後からゆっくり開く二重装甲扉＆溢れ出す青白い光！
+    const openProg = Math.max(0, Math.min(1, (t - 0.35) / 1.75));
+    const easedOpen = openProg * openProg * (3 - 2 * openProg);
+    const slideOffset = easedOpen * (doorW * 0.44);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(doorX, doorY, doorW, doorH);
+    ctx.clip();
+
+    // 扉の奥の培養室（強烈な青白い光）
+    const roomGlow = ctx.createRadialGradient(
+      w * 0.5,
+      doorY + doorH * 0.48,
+      8,
+      w * 0.5,
+      doorY + doorH * 0.5,
+      doorW * 0.65
+    );
+    roomGlow.addColorStop(0, '#c8fff8');
+    roomGlow.addColorStop(0.38, '#2898a8');
+    roomGlow.addColorStop(1, '#071b22');
+    ctx.fillStyle = roomGlow;
+    ctx.fillRect(doorX, doorY, doorW, doorH);
+
+    // 奥にぼんやりと浮かぶカプセルのシルエット
+    ctx.fillStyle = 'rgba(7, 25, 32, 0.52)';
+    ctx.fillRect(w * 0.5 - 32, doorY + doorH * 0.22, 64, doorH * 0.58);
+
+    // 左右の重厚な装甲扉パネル
+    const halfW = doorW * 0.5;
+    const drawDoorLeaf = (x: number, isLeft: boolean) => {
+      const grad = ctx.createLinearGradient(x, doorY, x + halfW, doorY + doorH);
+      grad.addColorStop(0, '#3a4044');
+      grad.addColorStop(0.5, '#2a2f33');
+      grad.addColorStop(1, '#1b1f22');
+      ctx.fillStyle = grad;
+      ctx.fillRect(x, doorY, halfW, doorH);
+
+      // 装甲パネルの段差枠
+      ctx.strokeStyle = '#121517';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(x + 8, doorY + 12, halfW - 16, doorH * 0.42);
+      ctx.strokeRect(x + 8, doorY + doorH * 0.58, halfW - 16, doorH * 0.36);
+
+      // 中央合わせ目の黄黒警戒ストライプ
+      const stripeX = isLeft ? x + halfW - 14 : x;
+      ctx.fillStyle = '#d4a02c';
+      ctx.fillRect(stripeX, doorY, 14, doorH);
+      ctx.fillStyle = '#1b1b18';
+      for (let sy = doorY - 14; sy < doorY + doorH + 14; sy += 22) {
+        ctx.beginPath();
+        ctx.moveTo(stripeX, sy);
+        ctx.lineTo(stripeX + 14, sy + 10);
+        ctx.lineTo(stripeX + 14, sy + 20);
+        ctx.lineTo(stripeX, sy + 10);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // ステンシル文字
+      ctx.fillStyle = 'rgba(220, 215, 195, 0.55)';
+      ctx.font = 'bold 9px monospace';
+      if (isLeft) {
+        ctx.fillText('RESTRICTED', x + 14, doorY + doorH * 0.52);
+      } else {
+        ctx.fillText('BAY PS-810', x + 22, doorY + doorH * 0.52);
+      }
+    };
+
+    drawDoorLeaf(doorX - slideOffset, true);
+    drawDoorLeaf(doorX + halfW + slideOffset, false);
+    ctx.restore();
+
+    // 3. 扉の隙間から手前の通路へ溢れる青白い光＆白い蒸気
+    if (easedOpen > 0.04) {
+      const beam = ctx.createRadialGradient(
+        w * 0.5,
+        doorY + doorH * 0.5,
+        6,
+        w * 0.5,
+        doorY + doorH * 0.55,
+        w * 0.72
+      );
+      beam.addColorStop(0, `rgba(175, 255, 248, ${0.42 * easedOpen})`);
+      beam.addColorStop(0.55, `rgba(45, 175, 190, ${0.22 * easedOpen})`);
+      beam.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = beam;
+      ctx.fillRect(0, 0, w, h);
+
+      // 蒸気（スチーム）
+      for (let i = 0; i < 6; i++) {
+        const sx = w * 0.5 + (i - 2.5) * 26 * easedOpen;
+        const sy = doorY + doorH - 18 - ((t * 36 + i * 28) % 90);
+        const sr = 18 + ((t * 18 + i * 11) % 28);
+        ctx.fillStyle = `rgba(210, 245, 250, ${0.14 * easedOpen})`;
+        ctx.beginPath();
+        ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 4. 扉の外枠（重厚な鋼鉄ゲートフレーム）
+    ctx.strokeStyle = '#4e565c';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(doorX - 3, doorY - 3, doorW + 6, doorH + 6);
+
+    // 5. 扉上部の回転する赤い非常灯
+    const pulse = 0.35 + 0.65 * Math.abs(Math.sin(t * 5.2));
+    const lampY = doorY - 18;
+    const redGlow = ctx.createRadialGradient(w * 0.5, lampY, 2, w * 0.5, lampY, w * 0.45);
+    redGlow.addColorStop(0, `rgba(255, 55, 45, ${0.85 * pulse})`);
+    redGlow.addColorStop(0.35, `rgba(195, 25, 25, ${0.32 * pulse})`);
+    redGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = redGlow;
+    ctx.fillRect(0, 0, w, h * 0.55);
+
+    ctx.fillStyle = '#ff443a';
+    ctx.beginPath();
+    ctx.arc(w * 0.5, lampY, 6, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   private drawCapsuleScene(

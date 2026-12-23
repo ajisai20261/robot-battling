@@ -432,4 +432,46 @@ export class SoundEngine {
     eerie.start(now);
     eerie.stop(now + 2.1);
   }
+
+  /** プロローグ：重厚な装甲扉が開く油圧＆蒸気音 */
+  public playDoorOpen(): void {
+    if (this.muted || !this.ctx || !this.noiseBuffer) return;
+    const ctx = this.ctx;
+    const now = ctx.currentTime;
+
+    // 蒸気リリース音（プシューッ）
+    const steam = ctx.createBufferSource();
+    steam.buffer = this.noiseBuffer;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.setValueAtTime(1800, now);
+    hp.frequency.exponentialRampToValueAtTime(750, now + 0.9);
+    hp.Q.value = 1.2;
+    const sg = ctx.createGain();
+    sg.gain.setValueAtTime(0.001, now);
+    sg.gain.linearRampToValueAtTime(0.16, now + 0.08);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 1.0);
+    steam.connect(hp);
+    hp.connect(sg);
+    sg.connect(ctx.destination);
+    steam.start(now, Math.random() * 0.5, 1.05);
+
+    // 重い金属スライド音（ゴゴゴ…）
+    const rumble = ctx.createOscillator();
+    const rg = ctx.createGain();
+    rumble.type = 'sawtooth';
+    rumble.frequency.setValueAtTime(62, now + 0.12);
+    rumble.frequency.linearRampToValueAtTime(44, now + 1.45);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 140;
+    rg.gain.setValueAtTime(0.001, now + 0.12);
+    rg.gain.linearRampToValueAtTime(0.14, now + 0.35);
+    rg.gain.exponentialRampToValueAtTime(0.001, now + 1.5);
+    rumble.connect(lp);
+    lp.connect(rg);
+    rg.connect(ctx.destination);
+    rumble.start(now + 0.12);
+    rumble.stop(now + 1.55);
+  }
 }

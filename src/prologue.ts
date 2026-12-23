@@ -94,13 +94,13 @@ export class ProloguePlayer {
       });
     }
 
-    // カスタムカプセル画像があれば自動読み込み
+    // 完成スチル画像があれば自動読み込み
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
       if (img.naturalWidth > 0) this.customCapsuleImg = img;
     };
-    img.src = './sprites/prologue_capsule.png';
+    img.src = './sprites/prologue_still.jpg';
   }
 
   public start(onComplete: () => void): void {
@@ -307,6 +307,11 @@ export class ProloguePlayer {
     t: number,
     dt: number
   ): void {
+    if (this.customCapsuleImg) {
+      this.drawStillCapsuleScene(ctx, w, h, t, this.customCapsuleImg);
+      return;
+    }
+
     // じわっと寄るカメラズーム演出
     const zoom = 1 + Math.min(0.14, t * 0.045);
     ctx.save();
@@ -344,21 +349,8 @@ export class ProloguePlayer {
     // ゆっくり浮かび上がるフェード
     const fadeIn = Math.min(1, t / 1.1);
     ctx.globalAlpha = fadeIn;
-
-    if (this.customCapsuleImg) {
-      // カスタム画像がある場合はカプセル内にフィット描画
-      const img = this.customCapsuleImg;
-      const scale = Math.max(capW / img.naturalWidth, capH / img.naturalHeight);
-      const dw = img.naturalWidth * scale;
-      const dh = img.naturalHeight * scale;
-      ctx.drawImage(img, capX + (capW - dw) * 0.5, capY + (capH - dh) * 0.5, dw, dh);
-      // 培養液ティントを重ねて馴染ませる
-      ctx.fillStyle = 'rgba(25, 130, 145, 0.28)';
-      ctx.fillRect(capX, capY, capW, capH);
-    } else {
-      // 80年代アニメ劇画調：カプセル内でこちらを見つめてくる「先輩」シルエット＆鋭い視線
-      this.drawDramaticCapsuleFigure(ctx, w * 0.5, capY + capH * 0.54, capW, t);
-    }
+    // 80年代アニメ劇画調：カプセル内でこちらを見つめてくるシルエット＆鋭い視線（フォールバック）
+    this.drawDramaticCapsuleFigure(ctx, w * 0.5, capY + capH * 0.54, capW, t);
     ctx.globalAlpha = 1;
 
     // 立ち昇る気泡
@@ -408,6 +400,79 @@ export class ProloguePlayer {
     ctx.textAlign = 'left';
 
     ctx.restore();
+  }
+
+  /**
+   * 16:9完成スチルを9:16画面で映えさせるシネマティック演出
+   * 全体構図をフェードイン表示したあと、ゆっくりカプセル内の顔へズーム＆パン
+   */
+  private drawStillCapsuleScene(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    t: number,
+    img: HTMLImageElement
+  ): void {
+    const fadeIn = Math.min(1, t / 0.85);
+    const imgAspect = img.naturalWidth / img.naturalHeight;
+
+    // 1. 背面アンビエント（スチルを大きく暗く敷いて縦画面全体の世界観を統一）
+    ctx.save();
+    ctx.globalAlpha = 0.22 * fadeIn;
+    const bgScale = Math.max(w / img.naturalWidth, h / img.naturalHeight) * 1.1;
+    const bgW = img.naturalWidth * bgScale;
+    const bgH = img.naturalHeight * bgScale;
+    ctx.drawImage(img, (w - bgW) * 0.62, (h - bgH) * 0.4, bgW, bgH);
+    ctx.restore();
+
+    // 2. メインのシネスコープ・スチル枠（横幅いっぱい・上下に映画風の黒帯と金ライン）
+    const frameW = w;
+    const frameH = Math.round(frameW / imgAspect);
+    const frameY = Math.round(h * 0.42 - frameH * 0.5);
+
+    // 最初は全体表示(zoom=1.0) → 1.0秒後からゆっくりカプセルの顔(右寄り)へズーム(最大1.36倍)
+    const zoomProgress = Math.max(0, Math.min(1, (t - 0.9) / 4.2));
+    const eased = 1 - Math.pow(1 - zoomProgress, 2);
+    const zoom = 1 + eased * 0.36;
+    // 顔の位置（画像の右寄り x=0.68, y=0.38 付近）に向かってゆっくりパン
+    const panX = -eased * frameW * 0.14;
+    const panY = eased * frameH * 0.06;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, frameY, frameW, frameH);
+    ctx.clip();
+
+    ctx.globalAlpha = fadeIn;
+    const drawW = frameW * zoom;
+    const drawH = frameH * zoom;
+    const drawX = (frameW - drawW) * 0.5 + panX;
+    const drawY = frameY + (frameH - drawH) * 0.5 + panY;
+    ctx.drawImage(img, drawX, drawY, drawW, drawH);
+
+    // わずかなフィルムスキャンライン
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.08)';
+    for (let y = frameY; y < frameY + frameH; y += 4) {
+      ctx.fillRect(0, y, frameW, 1);
+    }
+    ctx.restore();
+
+    // シネスコープ上下の細いメタリックライン
+    ctx.strokeStyle = `rgba(244, 185, 66, ${0.45 * fadeIn})`;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(0, frameY);
+    ctx.lineTo(w, frameY);
+    ctx.moveTo(0, frameY + frameH);
+    ctx.lineTo(w, frameY + frameH);
+    ctx.stroke();
+
+    // 上部の極小テロップ（雰囲気演出）
+    ctx.fillStyle = `rgba(244, 185, 66, ${0.75 * fadeIn})`;
+    ctx.font = 'bold 10px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('MELKIA ASTEROID BASE "INMU" // CAPSULE BAY', w * 0.5, frameY - 12);
+    ctx.textAlign = 'left';
   }
 
   /**

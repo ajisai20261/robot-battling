@@ -7,8 +7,8 @@
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
     <title>AT BATTLING // 2.5D One-Hand Action</title>
-    <script type="module" crossorigin src="./assets/index-BPhv5C-9.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-CO3wOB9D.css">
+    <script type="module" crossorigin src="./assets/index-DxBWpBLg.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-CybOdP5q.css">
   </head>
   <body>
     <div id="app">
@@ -134,6 +134,17 @@
               <div class="ctrl-note">※ PCマウス・スマホ両対応 ／ 射線が通ると自動連射</div>
             </div>
             <button id="btn-primary" class="primary-btn" type="button">START BATTLE</button>
+            <button id="btn-prologue" class="secondary-btn" type="button">PROLOGUE を観る</button>
+          </div>
+        </div>
+
+        <!-- プロローグ演出オーバーレイ -->
+        <div id="prologue-overlay" class="prologue-overlay hidden">
+          <canvas id="prologue-canvas"></canvas>
+          <button id="btn-prologue-skip" class="skip-btn" type="button">SKIP &gt;&gt;</button>
+          <div class="prologue-caption-box">
+            <p id="prologue-text" class="prologue-text"></p>
+            <div id="prologue-prompt" class="prologue-prompt">TAP / CLICK TO NEXT</div>
           </div>
         </div>
 

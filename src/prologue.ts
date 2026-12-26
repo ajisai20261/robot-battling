@@ -59,6 +59,8 @@ export class ProloguePlayer {
   private rafId = 0;
   private onComplete: (() => void) | null = null;
 
+  private spaceStillImg: HTMLImageElement | null = null;
+  private doorStillImg: HTMLImageElement | null = null;
   private customCapsuleImg: HTMLImageElement | null = null;
   private readonly bubbles: Bubble[] = [];
   private readonly stars: Star[] = [];
@@ -94,13 +96,24 @@ export class ProloguePlayer {
       });
     }
 
-    // 完成スチル画像があれば自動読み込み
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      if (img.naturalWidth > 0) this.customCapsuleImg = img;
+    // プロローグ用3枚の16:9完成スチルを自動読み込み
+    const loadImg = (src: string, onLoad: (img: HTMLImageElement) => void) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        if (img.naturalWidth > 0) onLoad(img);
+      };
+      img.src = src;
     };
-    img.src = './sprites/prologue_still.jpg';
+    loadImg('./sprites/prologue_space.jpg', (img) => {
+      this.spaceStillImg = img;
+    });
+    loadImg('./sprites/prologue_door.jpg', (img) => {
+      this.doorStillImg = img;
+    });
+    loadImg('./sprites/prologue_still.jpg', (img) => {
+      this.customCapsuleImg = img;
+    });
   }
 
   public start(onComplete: () => void): void {
@@ -227,6 +240,25 @@ export class ProloguePlayer {
   }
 
   private drawSpaceScene(ctx: CanvasRenderingContext2D, w: number, h: number, t: number): void {
+    if (this.spaceStillImg) {
+      const zoomProg = Math.min(1, t / 4.8);
+      const zoom = 1.0 + zoomProg * 0.16;
+      const panX = zoomProg * w * 0.04;
+      const panY = -zoomProg * w * 0.015;
+      this.drawCinematicStillFrame(
+        ctx,
+        w,
+        h,
+        t,
+        this.spaceStillImg,
+        zoom,
+        panX,
+        panY,
+        'SECTOR: MELKIA // ASTEROID BASE "INMU"'
+      );
+      return;
+    }
+
     // 深い宇宙空間＋かすかな星雲グラデーション
     const bg = ctx.createLinearGradient(0, 0, w, h * 0.85);
     bg.addColorStop(0, '#04060b');
@@ -438,6 +470,31 @@ export class ProloguePlayer {
   }
 
   private drawCorridorScene(ctx: CanvasRenderingContext2D, w: number, h: number, t: number): void {
+    if (this.doorStillImg) {
+      const zoomProg = Math.min(1, t / 2.8);
+      const eased = zoomProg * zoomProg * (3 - 2 * zoomProg);
+      const zoom = 1.0 + eased * 0.24;
+      this.drawCinematicStillFrame(
+        ctx,
+        w,
+        h,
+        t,
+        this.doorStillImg,
+        zoom,
+        0,
+        0,
+        'RESTRICTED // ISOLATION BAY'
+      );
+      // 左上の非常灯パルスをうっすら重ねて臨場感を強調
+      const pulse = 0.25 + 0.75 * Math.abs(Math.sin(t * 5.2));
+      const redGlow = ctx.createRadialGradient(w * 0.2, h * 0.31, 4, w * 0.2, h * 0.31, w * 0.42);
+      redGlow.addColorStop(0, `rgba(255, 50, 40, ${0.28 * pulse})`);
+      redGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = redGlow;
+      ctx.fillRect(0, 0, w, h);
+      return;
+    }
+
     // 1. 暗い鋼鉄通路の遠近フレーム
     ctx.fillStyle = '#090b0d';
     ctx.fillRect(0, 0, w, h);
@@ -719,40 +776,35 @@ export class ProloguePlayer {
   }
 
   /**
-   * 16:9完成スチルを9:16画面で映えさせるシネマティック演出
-   * 全体構図をフェードイン表示したあと、ゆっくりカプセル内の顔へズーム＆パン
+   * 16:9完成スチルを9:16画面で映えさせるシネマティック共通フレーム
    */
-  private drawStillCapsuleScene(
+  private drawCinematicStillFrame(
     ctx: CanvasRenderingContext2D,
     w: number,
     h: number,
     t: number,
-    img: HTMLImageElement
+    img: HTMLImageElement,
+    zoom: number,
+    panX: number,
+    panY: number,
+    headerLabel: string
   ): void {
-    const fadeIn = Math.min(1, t / 0.85);
+    const fadeIn = Math.min(1, t / 0.65);
     const imgAspect = img.naturalWidth / img.naturalHeight;
 
-    // 1. 背面アンビエント（スチルを大きく暗く敷いて縦画面全体の世界観を統一）
+    // 1. 背面アンビエント
     ctx.save();
     ctx.globalAlpha = 0.22 * fadeIn;
     const bgScale = Math.max(w / img.naturalWidth, h / img.naturalHeight) * 1.1;
     const bgW = img.naturalWidth * bgScale;
     const bgH = img.naturalHeight * bgScale;
-    ctx.drawImage(img, (w - bgW) * 0.62, (h - bgH) * 0.4, bgW, bgH);
+    ctx.drawImage(img, (w - bgW) * 0.5, (h - bgH) * 0.42, bgW, bgH);
     ctx.restore();
 
-    // 2. メインのシネスコープ・スチル枠（横幅いっぱい・上下に映画風の黒帯と金ライン）
+    // 2. シネスコープ・メイン枠
     const frameW = w;
     const frameH = Math.round(frameW / imgAspect);
     const frameY = Math.round(h * 0.42 - frameH * 0.5);
-
-    // 最初は全体表示(zoom=1.0) → 1.0秒後からゆっくりカプセルの顔(右寄り)へズーム(最大1.36倍)
-    const zoomProgress = Math.max(0, Math.min(1, (t - 0.9) / 4.2));
-    const eased = 1 - Math.pow(1 - zoomProgress, 2);
-    const zoom = 1 + eased * 0.36;
-    // 顔の位置（画像の右寄り x=0.68, y=0.38 付近）に向かってゆっくりパン
-    const panX = -eased * frameW * 0.14;
-    const panY = eased * frameH * 0.06;
 
     ctx.save();
     ctx.beginPath();
@@ -773,7 +825,7 @@ export class ProloguePlayer {
     }
     ctx.restore();
 
-    // シネスコープ上下の細いメタリックライン
+    // 上下の細いメタリックライン
     ctx.strokeStyle = `rgba(244, 185, 66, ${0.45 * fadeIn})`;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -783,12 +835,44 @@ export class ProloguePlayer {
     ctx.lineTo(w, frameY + frameH);
     ctx.stroke();
 
-    // 上部の極小テロップ（雰囲気演出）
-    ctx.fillStyle = `rgba(244, 185, 66, ${0.75 * fadeIn})`;
+    // 上部の極小テロップ
+    ctx.fillStyle = `rgba(244, 185, 66, ${0.78 * fadeIn})`;
     ctx.font = 'bold 10px monospace';
     ctx.textAlign = 'center';
-    ctx.fillText('MELKIA ASTEROID BASE "INMU" // CAPSULE BAY', w * 0.5, frameY - 12);
+    ctx.fillText(headerLabel, w * 0.5, frameY - 12);
     ctx.textAlign = 'left';
+  }
+
+  /**
+   * 16:9完成スチルを9:16画面で映えさせるシネマティック演出（カット3：カプセル）
+   */
+  private drawStillCapsuleScene(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    t: number,
+    img: HTMLImageElement
+  ): void {
+    const imgAspect = img.naturalWidth / img.naturalHeight;
+    const frameW = w;
+    const frameH = Math.round(frameW / imgAspect);
+    const zoomProgress = Math.max(0, Math.min(1, (t - 0.9) / 4.2));
+    const eased = 1 - Math.pow(1 - zoomProgress, 2);
+    const zoom = 1 + eased * 0.36;
+    const panX = -eased * frameW * 0.14;
+    const panY = eased * frameH * 0.06;
+
+    this.drawCinematicStillFrame(
+      ctx,
+      w,
+      h,
+      t,
+      img,
+      zoom,
+      panX,
+      panY,
+      'MELKIA ASTEROID BASE "INMU" // CAPSULE BAY'
+    );
   }
 
   /**

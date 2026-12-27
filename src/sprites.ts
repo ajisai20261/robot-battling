@@ -4,6 +4,8 @@ import { EnemyArchetype } from './types';
 export interface SpritePair {
   front: THREE.Texture;
   back: THREE.Texture;
+  frontPreviewUrl: string;
+  backPreviewUrl: string;
 }
 
 export interface LoadedSpriteBank {
@@ -378,22 +380,39 @@ export async function loadATSprites(): Promise<LoadedSpriteBank> {
     ? imageToTexture(backImg)
     : createProceduralATTexture('back', PLAYER_PALETTE);
 
+  const textureToPreviewUrl = (tex: THREE.Texture): string => {
+    const img = tex.image as HTMLCanvasElement | HTMLImageElement | undefined;
+    if (img && 'toDataURL' in img && typeof img.toDataURL === 'function') {
+      return img.toDataURL('image/png');
+    }
+    if (img && 'src' in img && typeof img.src === 'string') {
+      return img.src;
+    }
+    return '';
+  };
+
   const makeEnemyPair = (
     arch: EnemyArchetype,
     customF: HTMLImageElement | null,
     customB: HTMLImageElement | null
-  ): SpritePair => ({
-    front: customF
+  ): SpritePair => {
+    const front = customF
       ? imageToTexture(customF)
       : frontImg
         ? imageToEnemyTexture(frontImg, arch)
-        : createProceduralATTexture('front', ENEMY_PALETTE),
-    back: customB
+        : createProceduralATTexture('front', ENEMY_PALETTE);
+    const back = customB
       ? imageToTexture(customB)
       : backImg
         ? imageToEnemyTexture(backImg, arch)
-        : createProceduralATTexture('back', ENEMY_PALETTE),
-  });
+        : createProceduralATTexture('back', ENEMY_PALETTE);
+    return {
+      front,
+      back,
+      frontPreviewUrl: textureToPreviewUrl(front),
+      backPreviewUrl: textureToPreviewUrl(back),
+    };
+  };
 
   const enemies: Record<EnemyArchetype, SpritePair> = {
     standard: makeEnemyPair('standard', null, null),
@@ -404,7 +423,12 @@ export async function loadATSprites(): Promise<LoadedSpriteBank> {
   };
 
   return {
-    player: { front: playerFront, back: playerBack },
+    player: {
+      front: playerFront,
+      back: playerBack,
+      frontPreviewUrl: textureToPreviewUrl(playerFront),
+      backPreviewUrl: textureToPreviewUrl(playerBack),
+    },
     enemies,
   };
 }

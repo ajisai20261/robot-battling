@@ -38,6 +38,11 @@ const stickModeLabelEl = document.getElementById('stick-mode-label')!;
 const overlayScreenEl = document.getElementById('overlay-screen')!;
 const overlayKickerEl = document.getElementById('overlay-kicker')!;
 const overlayTitleEl = document.getElementById('overlay-title')!;
+const defeatedShowcaseEl = document.getElementById('defeated-showcase')!;
+const showcaseNameEl = document.getElementById('showcase-name')!;
+const showcaseSubEl = document.getElementById('showcase-sub')!;
+const showcaseFrontEl = document.getElementById('showcase-front') as HTMLImageElement;
+const showcaseBackEl = document.getElementById('showcase-back') as HTMLImageElement;
 const overlayDescEl = document.getElementById('overlay-desc')!;
 const titleControlsEl = document.getElementById('title-controls')!;
 const playHintEl = document.getElementById('play-hint')!;
@@ -93,6 +98,7 @@ const game = new BattlingGame(container, {
     overlayTitleEl.classList.remove('victory', 'defeat');
     titleControlsEl.classList.toggle('hidden', phase !== 'title');
     btnPrologueEl.classList.toggle('hidden', phase !== 'title');
+    defeatedShowcaseEl.classList.toggle('hidden', phase !== 'victory');
 
     if (phase === 'title') {
       overlayKickerEl.textContent = '2.5D ONE-HAND ACTION';
@@ -104,7 +110,12 @@ const game = new BattlingGame(container, {
       overlayKickerEl.textContent = `ROUND ${String(round).padStart(2, '0')} CLEAR // ${reason ?? ''}`;
       overlayTitleEl.textContent = 'VICTORY';
       overlayTitleEl.classList.add('victory');
-      overlayDescEl.innerHTML = `${profile.name} を撃破！<br/>次のバトリングでは新たなカスタムATが待ち受ける。`;
+      showcaseNameEl.textContent = profile.name;
+      showcaseSubEl.textContent = profile.subtitle;
+      const urls = game.getEnemyPreviewUrls(profile.archetype);
+      showcaseFrontEl.src = urls.front;
+      showcaseBackEl.src = urls.back;
+      overlayDescEl.innerHTML = '次のバトリングへ出撃せよ！';
       btnPrimaryEl.textContent = 'NEXT BATTLE';
     } else if (phase === 'defeat') {
       overlayKickerEl.textContent = `ROUND ${String(round).padStart(2, '0')} // ${reason ?? ''}`;

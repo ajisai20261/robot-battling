@@ -173,6 +173,14 @@ export class BattlingGame {
     return this.sound;
   }
 
+  public getEnemyPreviewUrls(archetype: EnemyProfile['archetype']): { front: string; back: string } {
+    const pair = this.spriteBank?.enemies[archetype];
+    return {
+      front: pair?.frontPreviewUrl ?? '',
+      back: pair?.backPreviewUrl ?? '',
+    };
+  }
+
   public toggleMute(): boolean {
     this.sound.unlock();
     const next = !this.sound.isMuted();
